@@ -1,0 +1,18 @@
+[
+  {
+    "key": "demo_a",
+    "name": "示例源A",
+    "api": "https://example.com/api.php/provide/vod",
+    "detail": null,
+    "enabled": true,
+    "priority": 10
+  },
+  {
+    "key": "demo_b",
+    "name": "示例源B",
+    "api": "https://example.org/api.php/provide/vod",
+    "detail": null,
+    "enabled": true,
+    "priority": 5
+  }
+]

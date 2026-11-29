@@ -1,0 +1,18 @@
+[
+  {
+    "key": "source_a",
+    "name": "模拟源A",
+    "api": "http://127.0.0.1:18080/sourcea/api.php/provide/vod",
+    "detail": null,
+    "enabled": true,
+    "priority": 10
+  },
+  {
+    "key": "source_b",
+    "name": "模拟源B",
+    "api": "http://127.0.0.1:18080/sourceb/api.php/provide/vod",
+    "detail": null,
+    "enabled": true,
+    "priority": 5
+  }
+]

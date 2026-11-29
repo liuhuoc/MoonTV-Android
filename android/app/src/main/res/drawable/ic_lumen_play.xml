@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自绘图标：播放（三角形，带放映光晕） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M5,4L5,20L19,12Z"
+        android:strokeColor="#E8C87A" android:strokeWidth="1.6"
+        android:strokeLineJoin="round" android:fillColor="#E8C87A" android:fillAlpha="0.18"/>
+    <path android:pathData="M5,4L19,12" android:strokeColor="#FFF3D0"
+        android:strokeWidth="0.8" android:strokeAlpha="0.5"/>
+</vector>

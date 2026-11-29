@@ -1,0 +1,201 @@
+//! 核心数据模型 —— 整个应用的数据契约
+//!
+//! 所有外部源站返回的脏数据，必须在 parser 层被转换成这里的类型。
+//! 上层 UI 只认识这些类型，永远不接触原始 JSON。
+
+use serde::{Deserialize, Serialize};
+
+/// 视频源配置（对应 CMS V10 接口）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct ApiSite {
+    pub key: String,
+    pub name: String,
+    /// API 根地址，如 https://example.com/api.php/provide/vod
+    pub api: String,
+    /// 详情页地址（可选）
+    pub detail: Option<String>,
+    pub enabled: bool,
+    /// 优先级，越大越靠前。默认 0
+    pub priority: i32,
+}
+
+impl ApiSite {
+    pub fn new(key: impl Into<String>, name: impl Into<String>, api: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            name: name.into(),
+            api: api.into(),
+            detail: None,
+            enabled: true,
+            priority: 0,
+        }
+    }
+}
+
+/// 搜索结果条目（聚合去重后的统一形态）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct MediaItem {
+    pub id: String,
+    pub title: String,
+    pub poster: Option<String>,
+    pub year: Option<String>,
+    /// 如「更新至第12集」「HD国语」等源站备注
+    pub remarks: Option<String>,
+    pub category: Option<String>,
+    pub description: Option<String>,
+    pub source_key: String,
+    pub source_name: String,
+    /// 同一部作品在其他源上的 key，去重时合并
+    pub also_on: Vec<String>,
+}
+
+/// 单集
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct Episode {
+    pub label: String,
+    pub url: String,
+}
+
+/// 播放线路（一个源可能有多条线路）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct PlayLine {
+    pub name: String,
+    pub episodes: Vec<Episode>,
+}
+
+/// 作品详情
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct MediaDetail {
+    pub id: String,
+    pub title: String,
+    pub poster: Option<String>,
+    pub year: Option<String>,
+    pub description: Option<String>,
+    pub category: Option<String>,
+    pub play_lines: Vec<PlayLine>,
+    pub source_key: String,
+}
+
+/// 单个源在本次搜索中的结果
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct SourceOutcome {
+    pub source_key: String,
+    pub source_name: String,
+    pub success: bool,
+    pub item_count: u32,
+    pub error: Option<String>,
+    pub elapsed_ms: u64,
+}
+
+/// 聚合搜索结果（Core 交给 UI 的唯一形态）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct SearchOutcome {
+    pub items: Vec<MediaItem>,
+    pub sources: Vec<SourceOutcome>,
+    pub elapsed_ms: u64,
+}
+
+/// HTTP 头（FFI 友好，不用 HashMap）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct HeaderPair {
+    pub name: String,
+    pub value: String,
+}
+
+/// 播放描述 —— Core 输出给播放器的最终形态
+///
+/// 播放器只拿这个结构去播，不参与任何解析。播放失败时 Core 负责决策换源。
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct PlaybackInfo {
+    pub url: String,
+    pub headers: Vec<HeaderPair>,
+    pub title: String,
+    pub episode_label: String,
+    pub source_name: String,
+    /// 备用地址，主地址失败时依次尝试
+    pub backups: Vec<String>,
+}
+
+/// 源健康状态快照
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct SourceHealthInfo {
+    pub key: String,
+    pub name: String,
+    /// 0-100，低于阈值会降权，连续失败会熔断
+    pub score: f64,
+    pub success: u32,
+    pub failures: u32,
+    pub circuit_open: bool,
+}
+
+/// 播放记录
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct PlayRecord {
+    pub media_id: String,
+    pub source_key: String,
+    pub title: String,
+    pub poster: Option<String>,
+    pub episode_label: String,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    /// Unix 时间戳（秒）
+    pub updated_at: i64,
+}
+
+/// 收藏
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct Favorite {
+    pub media_id: String,
+    pub source_key: String,
+    pub title: String,
+    pub poster: Option<String>,
+    pub created_at: i64,
+}
+
+/// 下载任务状态
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum DownloadStatus {
+    Pending,
+    Downloading,
+    Paused,
+    Completed,
+    Failed,
+}
+
+impl DownloadStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Downloading => "downloading",
+            Self::Paused => "paused",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "downloading" => Self::Downloading,
+            "paused" => Self::Paused,
+            "completed" => Self::Completed,
+            "failed" => Self::Failed,
+            _ => Self::Pending,
+        }
+    }
+}
+
+/// 下载任务快照（UI 展示用）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct DownloadTaskInfo {
+    pub id: String,
+    pub title: String,
+    pub episode_label: String,
+    pub url: String,
+    pub status: DownloadStatus,
+    /// 0.0 - 100.0
+    pub progress: f64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub local_path: Option<String>,
+    pub error: Option<String>,
+}

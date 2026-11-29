@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 品牌图标：新月 + 星芒（Lumen 标志） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:pathData="M30,8A16,16 0,1 0,40,30A13,13 0,0 1,30,8Z"
+        android:fillColor="#E8C87A"/>
+    <path android:pathData="M36,7L37.2,10.8L41,12L37.2,13.2L36,17L34.8,13.2L31,12L34.8,10.8Z"
+        android:fillColor="#FFF3D0"/>
+</vector>

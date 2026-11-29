@@ -1,0 +1,26 @@
+# Rust
+target/
+*.rs.bk
+
+# Gradle / Android
+.gradle/
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+android/.idea/
+android/*.iml
+android/app/src/main/jniLibs/
+android/app/src/main/java/com/moontv/core/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 临时
+*.log

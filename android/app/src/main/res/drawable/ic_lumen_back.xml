@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自绘图标：返回（月牙弧 + 箭头） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M15,5L8,12L15,19"
+        android:strokeColor="#E8C87A" android:strokeWidth="1.8"
+        android:strokeLinecap="round" android:strokeLineJoin="round" android:fillColor="@android:color/transparent"/>
+</vector>
