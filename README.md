@@ -151,3 +151,24 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 - 下载引擎支持标准 m3u8（含 master playlist），暂不支持 AES-128 加密分片
 - 播放地址的防盗链处理通过自动提取源站域名作 Referer，个别特殊源可能需手动配置
 - Android 层代码未在沙箱中编译（无 SDK），首次本地构建可能需要微调 Compose/UniFFI 版本
+
+
+## 六、GitHub Actions 自动构建 APK
+
+仓库已配置 `.github/workflows/build-apk.yml`，推送代码到 main/master 会自动：
+1. 安装 Android SDK/NDK + Rust Android targets
+2. 编译 Rust Core 为 arm64/armv7/x86_64 三个 ABI 的 `.so`
+3. Gradle 打包生成 Debug APK
+4. 上传为 Actions artifact（保留 30 天）
+
+**下载 APK**：
+- 稳定版：Releases 页面 https://github.com/liuhuoc/MoonTV-Android/releases
+  - v0.1.0 直接下载：https://github.com/liuhuoc/MoonTV-Android/releases/download/v0.1.0/MoonTV-Lumen-debug.apk
+- 每次构建：Actions 页面对应 run 的 artifact「MoonTV-Lumen-APK」
+
+**发布新版本**：打一个 `v*` 格式的 tag 并推送，会自动构建并发布到 Release：
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+（UniFFI Kotlin 绑定已提交在 `android/app/src/main/java/com/moontv/core/`，
+仅当 Rust FFI 接口变更时才需重新生成。）
