@@ -18,6 +18,35 @@ use crate::storage::Storage;
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36";
 
+/// 内置真实源（来自原 MoonTV 项目的 config.json）。
+/// 首次启动时自动写入数据库，保证 App 装好即可搜索，无需用户手动导入配置。
+pub fn default_sources() -> Vec<ApiSite> {
+    fn site(key: &str, name: &str, api: &str, detail: &str, enabled: bool, priority: i32) -> ApiSite {
+        ApiSite {
+            key: key.into(),
+            name: name.into(),
+            api: api.into(),
+            detail: Some(detail.into()),
+            enabled,
+            priority,
+        }
+    }
+
+    vec![
+        site("hongniu", "红牛资源", "https://www.hongniuzy3.com/api.php/provide/vod", "https://www.hongniuzy3.com", true, 100),
+        site("ffzycj", "非凡资源", "https://cj.ffzyapi.com/api.php/provide/vod", "https://cj.ffzyapi.com", true, 99),
+        site("zy360zz", "360资源", "https://360zyzz.com/api.php/provide/vod", "https://360zyzz.com", true, 98),
+        site("dyttzy", "电影天堂", "http://caiji.dyttzyapi.com/api.php/provide/vod", "http://caiji.dyttzyapi.com", true, 97),
+        site("bfzy", "暴风资源", "https://bfzyapi.com/api.php/provide/vod", "https://bfzyapi.com", true, 96),
+        site("ffzy", "非凡影视", "http://ffzy5.tv/api.php/provide/vod", "http://ffzy5.tv", true, 95),
+        site("taopian", "淘片资源", "https://taopianapi.com/cjapi/mc10/vod/json.html", "https://taopianapi.com", true, 94),
+        site("iqiyi", "iQiyi资源", "https://iqiyizyapi.com/api.php/provide/vod", "https://iqiyizyapi.com", true, 93),
+        // 以下为备用源，默认关闭，用户可在设置里启用
+        site("lzi", "量子资源(备用)", "https://cj.lziapi.com/api.php/provide/vod", "https://cj.lziapi.com", false, 50),
+        site("ffzyapi", "非凡备用", "https://api.ffzyapi.com/api.php/provide/vod", "https://api.ffzyapi.com", false, 49),
+    ]
+}
+
 /// MoonTV Core 的门面对象
 pub struct MoonTV {
     pub registry: Arc<SourceRegistry>,
@@ -30,7 +59,12 @@ impl MoonTV {
     pub fn new(db_path: &Path, download_dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(download_dir)?;
         let storage = Arc::new(Storage::open(db_path)?);
-        let sources = storage.load_sources()?;
+        let mut sources = storage.load_sources()?;
+        if sources.is_empty() {
+            // 首次启动：写入内置真实源，App 开箱可用
+            sources = default_sources();
+            storage.save_sources(&sources)?;
+        }
         let registry = Arc::new(SourceRegistry::new(sources));
         let search = SearchEngine::new(registry.clone());
         let download = DownloadManager::new(storage.clone(), download_dir.to_path_buf());
