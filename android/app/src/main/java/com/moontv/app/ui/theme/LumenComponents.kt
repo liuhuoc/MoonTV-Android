@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -35,8 +36,8 @@ import kotlin.math.sin
  */
 @Composable
 fun MoonPhaseLoading(
-    modifier: Modifier = Modifier,
     label: String = "正在搜索月光...",
+    modifier: Modifier = Modifier,
 ) {
     val transition = rememberInfiniteTransition(label = "moonPhase")
     val orbit by transition.animateFloat(
