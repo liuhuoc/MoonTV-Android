@@ -118,7 +118,7 @@ private fun DetailContent(
     onBack: () -> Unit,
 ) {
     var selectedLine by remember { mutableStateOf(0) }
-    val line = detail.play_lines.getOrNull(selectedLine)
+    val line = detail.playLines.getOrNull(selectedLine)
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -174,9 +174,10 @@ private fun DetailContent(
             }
         }
         item {
-            if (!detail.description.isNullOrEmpty()) {
+            val desc = detail.description
+            if (!desc.isNullOrEmpty()) {
                 Text(
-                    detail.description,
+                    desc,
                     style = LumenTypography.bodyLarge,
                     color = Lumen.TextSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp),
@@ -197,7 +198,7 @@ private fun DetailContent(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                detail.play_lines.forEachIndexed { index, playLine ->
+                detail.playLines.forEachIndexed { index, playLine ->
                     val active = index == selectedLine
                     Box(
                         modifier = Modifier
@@ -231,9 +232,10 @@ private fun DetailContent(
             )
             Spacer(Modifier.height(12.dp))
         }
-        // 选集网格
+        // 选集网格：每 5 集一行，保留原始索引避免重复剧集导致 indexOf 误判
         val episodes = line?.episodes ?: emptyList()
-        itemsIndexed(episodes.chunked(5)) { rowIndex, row ->
+        val rows = episodes.withIndex().chunked(5)
+        itemsIndexed(rows) { rowIndex, row ->
             AnimatedVisibility(
                 visible = true,
                 enter = fadeIn(tween(LumenMotion.REVEAL_DURATION)) +
@@ -249,8 +251,7 @@ private fun DetailContent(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    row.forEach { ep ->
-                        val epIndex = episodes.indexOf(ep)
+                    row.forEach { (epIndex, ep) ->
                         Box(
                             modifier = Modifier
                                 .weight(1f)
