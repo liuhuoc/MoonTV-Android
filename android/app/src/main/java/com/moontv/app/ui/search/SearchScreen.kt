@@ -162,7 +162,9 @@ fun SearchRoute(
 @Composable
 private fun LumenTopBar(onOpenDownloads: () -> Unit) {
     androidx.compose.material3.TopAppBar(
-        containerColor = Color.Transparent,
+        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+            containerColor = Color.Transparent,
+        ),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
