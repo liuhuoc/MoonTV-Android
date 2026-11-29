@@ -24,7 +24,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.moontv.app.core.AppContainer
 import com.moontv.app.ui.theme.Lumen
@@ -54,8 +56,8 @@ class PlayerViewModel(
                 val detail = client.getDetail(sourceKey, mediaId)
                 _playback.value = client.resolvePlayback(
                     detail,
-                    lineIndex.toLong(),
-                    episodeIndex.toLong(),
+                    lineIndex.toULong(),
+                    episodeIndex.toULong(),
                 )
             } catch (e: Exception) {
                 error = e.message ?: "解析播放地址失败"
@@ -103,33 +105,41 @@ fun PlayerRoute(
     )
     val playback by vm.playback.collectAsStateWithLifecycle()
 
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
-            addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) onBack()
+    // ExoPlayer 在拿到播放信息后创建：把 Core 提供的 headers 注入到数据源工厂
+    var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
+
+    LaunchedEffect(playback) {
+        playback?.let { info ->
+            val headers = info.headers.associate { it.name to it.value }
+            val dataSourceFactory = DefaultHttpDataSource.Factory()
+                .setDefaultRequestProperties(headers)
+                .setAllowCrossProtocolRedirects(true)
+            val mediaSourceFactory = DefaultMediaSourceFactory(context)
+                .setDataSourceFactory(dataSourceFactory)
+
+            val player = ExoPlayer.Builder(context)
+                .setMediaSourceFactory(mediaSourceFactory)
+                .build()
+                .apply {
+                    playWhenReady = true
+                    addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(state: Int) {
+                            if (state == Player.STATE_ENDED) onBack()
+                        }
+                    })
                 }
-            })
+            exoPlayer = player
+            player.setMediaItem(MediaItem.Builder().setUri(info.url).build())
+            player.prepare()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            vm.saveProgress(exoPlayer.currentPosition, exoPlayer.duration)
-            exoPlayer.release()
-        }
-    }
-
-    LaunchedEffect(playback) {
-        playback?.let { info ->
-            val headers = info.headers.associate { it.name to it.value }
-            val mediaItem = MediaItem.Builder()
-                .setUri(info.url)
-                .setHttpHeaders(headers)
-                .build()
-            exoPlayer.setMediaItem(mediaItem)
-            exoPlayer.prepare()
+            exoPlayer?.let { player ->
+                vm.saveProgress(player.currentPosition, player.duration)
+                player.release()
+            }
         }
     }
 
@@ -146,7 +156,6 @@ fun PlayerRoute(
             else -> AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
-                        player = exoPlayer
                         useController = true
                         setBackgroundColor(android.graphics.Color.BLACK)
                         layoutParams = ViewGroup.LayoutParams(
@@ -155,6 +164,7 @@ fun PlayerRoute(
                         )
                     }
                 },
+                update = { view -> view.player = exoPlayer },
                 modifier = Modifier.fillMaxSize(),
             )
         }
