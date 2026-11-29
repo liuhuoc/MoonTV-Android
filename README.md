@@ -153,22 +153,51 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 - Android 层代码未在沙箱中编译（无 SDK），首次本地构建可能需要微调 Compose/UniFFI 版本
 
 
-## 六、GitHub Actions 自动构建 APK
+## 六、视频源配置
 
-仓库已配置 `.github/workflows/build-apk.yml`，推送代码到 main/master 会自动：
-1. 安装 Android SDK/NDK + Rust Android targets
-2. 编译 Rust Core 为 arm64/armv7/x86_64 三个 ABI 的 `.so`
-3. Gradle 打包生成 Debug APK
-4. 上传为 Actions artifact（保留 30 天）
+首次启动自动写入原 MoonTV 项目的 10 个真实源（8 启用 + 2 备用），无需手动导入：
+
+| 源 | 状态 | 源 | 状态 |
+|---|---|---|---|
+| 红牛资源 / 非凡资源 / 360资源 | 启用 | 电影天堂 / 暴风资源 / 非凡影视 | 启用 |
+| 淘片资源 / iQiyi资源 | 启用 | 量子资源 / 非凡备用 | 备用（设置页可启用） |
+
+源配置存 SQLite，可在设置页开关，健康度调度自动降权/熔断失效源。
+配置文件模板见 `config.example.json`（CLI 用 `--config` 加载）。
+
+## 七、包体积优化
+
+正式包较最初的 42MB 大幅瘦身，措施：
+
+| 措施 | 收益 |
+|---|---|
+| 只保留 arm64-v8a ABI（覆盖 99% 在用设备） | .so 体积砍掉 2/3 |
+| Rust release profile：`opt-level=z` + fat LTO + panic=abort + strip | 单个 .so 从 132MB(debug) → 5.2MB |
+| tokio 按需启用 feature，移除 full | 减少 Rust 依赖体积 |
+| 移除未使用的 `material-icons-extended` 与 `media3-session` | 去掉数千无用图标资源 |
+| Gradle `minifyEnabled` + `shrinkResources` + 中文资源过滤 | dex 与 resources 进一步收缩 |
+| JNA/UniFFI  proguard keep 规则 | 保证混淆后 native 绑定仍可用 |
+
+## 八、正式签名与 GitHub Actions
+
+`.github/workflows/build-apk.yml`：推送 main/master 或 `v*` tag 自动构建**正式签名 Release APK**（R8 混淆 + 资源收缩）。
+
+**签名密钥**：SHA-256 RSA 2048，有效期至 2054 年。密钥以 `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` /
+`KEY_ALIAS` / `KEY_PASSWORD` 四个 Actions Secrets 管理。手动触发时也可用同名 workflow inputs 临时注入。
 
 **下载 APK**：
-- 稳定版：Releases 页面 https://github.com/liuhuoc/MoonTV-Android/releases
-  - v0.1.0 直接下载：https://github.com/liuhuoc/MoonTV-Android/releases/download/v0.1.0/MoonTV-Lumen-debug.apk
-- 每次构建：Actions 页面对应 run 的 artifact「MoonTV-Lumen-APK」
+- 稳定版：https://github.com/liuhuoc/MoonTV-Android/releases
+  - v0.1.0（旧 debug 包）：https://github.com/liuhuoc/MoonTV-Android/releases/download/v0.1.0/MoonTV-Lumen-debug.apk
+  - v0.2.0（正式签名包）：见下方 Release
+- 每次构建：Actions 对应 run 的 artifact「MoonTV-Lumen-APK」
 
-**发布新版本**：打一个 `v*` 格式的 tag 并推送，会自动构建并发布到 Release：
+**发布新版本**：
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.3.0 && git push origin v0.3.0
 ```
 （UniFFI Kotlin 绑定已提交在 `android/app/src/main/java/com/moontv/core/`，
 仅当 Rust FFI 接口变更时才需重新生成。）
+
+> 注：当前 PAT 未授予 Actions Secrets 写权限，密钥通过 workflow inputs 注入；
+> 首次构建后建议在仓库 Settings → Secrets and variables → Actions 手动添加四个 Secret，
+> 之后即可用 tag 触发全自动签名发布。
