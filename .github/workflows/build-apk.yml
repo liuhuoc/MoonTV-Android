@@ -78,6 +78,7 @@ jobs:
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || inputs.keystore_b64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || inputs.keystore_password }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::warning::KEYSTORE_BASE64 未配置，将构建未签名 APK"
@@ -85,7 +86,13 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
           ls -l android/app/release.jks
-          echo "✓ 签名密钥已注入"
+          # 自检：用 keytool 验证密钥可读取，失败则早停（避免 Gradle 阶段才报错）
+          if ! keytool -list -keystore android/app/release.jks \
+              -storepass "$KEYSTORE_PASSWORD" > /dev/null 2>&1; then
+            echo "::error::签名密钥解码或密码不正确"
+            exit 1
+          fi
+          echo "✓ 签名密钥已注入并通过校验"
 
       # ---------- 4. 生成 Gradle Wrapper ----------
       - name: Generate Gradle Wrapper
