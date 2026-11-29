@@ -24,14 +24,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK & Build Tools
+      # GitHub runner 已预装 Android SDK，直接用其 sdkmanager 补装所需组件
+      - name: Install Android SDK components
         run: |
-          sdkmanager "ndk;26.3.11579264" "build-tools;35.0.0" "platforms;android-35"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
-          echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -71,7 +73,6 @@ jobs:
             --config core/uniffi.toml
 
       # ---------- 4. 生成 Gradle Wrapper jar ----------
-      # 仓库里只提交了 gradlew 脚本和 wrapper 配置，jar 由 CI 现场生成
       - name: Generate Gradle Wrapper
         run: |
           cd android
