@@ -1,18 +1,12 @@
 [
-  {
-    "key": "demo_a",
-    "name": "示例源A",
-    "api": "https://example.com/api.php/provide/vod",
-    "detail": null,
-    "enabled": true,
-    "priority": 10
-  },
-  {
-    "key": "demo_b",
-    "name": "示例源B",
-    "api": "https://example.org/api.php/provide/vod",
-    "detail": null,
-    "enabled": true,
-    "priority": 5
-  }
+  { "key": "hongniu",  "name": "红牛资源",       "api": "https://www.hongniuzy3.com/api.php/provide/vod", "detail": "https://www.hongniuzy3.com", "enabled": true,  "priority": 100 },
+  { "key": "ffzycj",   "name": "非凡资源",       "api": "https://cj.ffzyapi.com/api.php/provide/vod",     "detail": "https://cj.ffzyapi.com",     "enabled": true,  "priority": 99 },
+  { "key": "zy360zz",  "name": "360资源",        "api": "https://360zyzz.com/api.php/provide/vod",        "detail": "https://360zyzz.com",        "enabled": true,  "priority": 98 },
+  { "key": "dyttzy",   "name": "电影天堂",       "api": "http://caiji.dyttzyapi.com/api.php/provide/vod", "detail": "http://caiji.dyttzyapi.com", "enabled": true,  "priority": 97 },
+  { "key": "bfzy",     "name": "暴风资源",       "api": "https://bfzyapi.com/api.php/provide/vod",        "detail": "https://bfzyapi.com",        "enabled": true,  "priority": 96 },
+  { "key": "ffzy",     "name": "非凡影视",       "api": "http://ffzy5.tv/api.php/provide/vod",            "detail": "http://ffzy5.tv",            "enabled": true,  "priority": 95 },
+  { "key": "taopian",  "name": "淘片资源",       "api": "https://taopianapi.com/cjapi/mc10/vod/json.html","detail": "https://taopianapi.com",  "enabled": true,  "priority": 94 },
+  { "key": "iqiyi",    "name": "iQiyi资源",      "api": "https://iqiyizyapi.com/api.php/provide/vod",     "detail": "https://iqiyizyapi.com",     "enabled": true,  "priority": 93 },
+  { "key": "lzi",      "name": "量子资源(备用)", "api": "https://cj.lziapi.com/api.php/provide/vod",      "detail": "https://cj.lziapi.com",      "enabled": false, "priority": 50 },
+  { "key": "ffzyapi",  "name": "非凡备用",       "api": "https://api.ffzyapi.com/api.php/provide/vod",    "detail": "https://api.ffzyapi.com",    "enabled": false, "priority": 49 }
 ]
