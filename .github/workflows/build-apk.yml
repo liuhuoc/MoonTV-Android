@@ -61,16 +61,11 @@ jobs:
             -o android/app/src/main/jniLibs \
             build --release -p moontv-core
 
-      # ---------- 3. 生成 UniFFI Kotlin 绑定 ----------
-      - name: Generate Kotlin bindings
-        run: |
-          mkdir -p android/app/src/main/java/com/moontv/core
-          cargo run -p moontv-core --bin uniffi-bindgen -- \
-            generate \
-            --library android/app/src/main/jniLibs/arm64-v8a/libmoontv_core.so \
-            --language kotlin \
-            --out-dir android/app/src/main/java \
-            --config core/uniffi.toml
+      # ---------- 3. UniFFI Kotlin 绑定 ----------
+      # Kotlin 绑定 (com.moontv.core) 已提交进仓库，无需现场生成。
+      # 仅当 Rust 侧的 FFI 接口变更时，才需要重新生成并提交：
+      #   cargo run -p moontv-core --bin uniffi-bindgen -- generate \
+      #     --library <lib> --language kotlin --out-dir android/app/src/main/java --config core/uniffi.toml
 
       # ---------- 4. 生成 Gradle Wrapper jar ----------
       - name: Generate Gradle Wrapper
