@@ -7,6 +7,19 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      keystore_b64:
+        description: 'Keystore base64（secrets 未配置时的备用注入通道）'
+        required: false
+      keystore_password:
+        description: 'Keystore password'
+        required: false
+      key_alias:
+        description: 'Key alias'
+        required: false
+      key_password:
+        description: 'Key password'
+        required: false
 
 permissions:
   contents: write
@@ -25,13 +38,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub runner 已预装 Android SDK，直接用其 sdkmanager 补装所需组件
+      # GitHub runner 已预装 Android SDK
       - name: Install Android SDK components
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
-          echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
@@ -42,7 +54,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -52,44 +64,61 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      # ---------- 2. 编译 Rust Core 为 Android 动态库 ----------
-      - name: Build Rust Core for Android (arm64 / armv7 / x86_64)
+      # ---------- 2. 编译 Rust Core（仅 arm64-v8a，体积优先配置在 Cargo.toml） ----------
+      - name: Build Rust Core for Android (arm64-v8a)
         run: |
           cargo ndk \
             -t arm64-v8a \
-            -t armeabi-v7a \
-            -t x86_64 \
             -o android/app/src/main/jniLibs \
             build --release -p moontv-core
 
-      # ---------- 3. UniFFI Kotlin 绑定 ----------
-      # Kotlin 绑定 (com.moontv.core) 已提交进仓库，无需现场生成。
-      # 仅当 Rust 侧的 FFI 接口变更时，才需要重新生成并提交：
-      #   cargo run -p moontv-core --bin uniffi-bindgen -- generate \
-      #     --library <lib> --language kotlin --out-dir android/app/src/main/java --config core/uniffi.toml
+      # Kotlin 绑定 com.moontv.core 已提交进仓库，无需现场生成。
 
-      # ---------- 4. 生成 Gradle Wrapper jar ----------
+      # ---------- 3. 注入正式签名密钥 ----------
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || inputs.keystore_b64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::KEYSTORE_BASE64 未配置，将构建未签名 APK"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          ls -l android/app/release.jks
+          echo "✓ 签名密钥已注入"
+
+      # ---------- 4. 生成 Gradle Wrapper ----------
       - name: Generate Gradle Wrapper
         run: |
           cd android
           gradle wrapper --gradle-version 8.11.1 --distribution-type bin
+          chmod +x gradlew
 
-      # ---------- 5. 打包 APK ----------
-      - name: Grant execute permission
-        run: chmod +x android/gradlew
-
-      - name: Build Debug APK
+      # ---------- 5. 打包正式 APK（R8 + 资源收缩 + 签名） ----------
+      - name: Build Release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || inputs.keystore_b64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || inputs.keystore_password }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || inputs.key_alias }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || inputs.key_password }}
         run: |
           cd android
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       # ---------- 6. 产物处理 ----------
-      - name: Rename APK with version
+      - name: Verify & rename APK
         run: |
           mkdir -p artifacts
-          APK=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -1)
-          cp "$APK" artifacts/MoonTV-Lumen-debug.apk
+          APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -1)
+          cp "$APK" artifacts/MoonTV-Lumen-v0.2.0-release.apk
+          echo "=== APK 信息 ==="
           ls -lh artifacts/
+          echo "=== 签名验证 ==="
+          if [ -f android/app/release.jks ]; then
+            ${ANDROID_HOME}/build-tools/35.0.0/apksigner verify --verbose --print-certs artifacts/*.apk | head -20
+          else
+            echo "未签名包（secrets 未配置）"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -105,5 +134,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*.apk
+          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
