@@ -11,7 +11,6 @@ android/build/
 android/.idea/
 android/*.iml
 android/app/src/main/jniLibs/
-android/app/src/main/java/com/moontv/core/
 
 # IDE
 .idea/
