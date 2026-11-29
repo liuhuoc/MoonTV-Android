@@ -48,7 +48,7 @@ android {
     signingConfigs {
         if (hasKeystore) {
             create("release") {
-                storeFile = rootProject.file("android/app/release.jks")
+                storeFile = rootProject.file("app/release.jks")
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
