@@ -16,8 +16,8 @@ name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
-# 异步运行时
-tokio = { version = "1", features = ["full"] }
+# 异步运行时（按需启用，避免 full 引入 signal/process 等 Android 用不到的模块）
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
 # HTTP 客户端（rustls 纯 Rust TLS，避免 Android 上 OpenSSL 交叉编译问题）
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 # 序列化
