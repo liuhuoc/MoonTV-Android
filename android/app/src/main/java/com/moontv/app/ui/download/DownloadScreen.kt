@@ -158,9 +158,9 @@ fun DownloadRoute(onBack: () -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 val statusColor = when (task.status) {
-                                    DownloadStatus.Completed -> Lumen.Success
-                                    DownloadStatus.Failed -> Lumen.Error
-                                    DownloadStatus.Downloading -> Lumen.MoonGold
+                                    DownloadStatus.COMPLETED -> Lumen.Success
+                                    DownloadStatus.FAILED -> Lumen.Error
+                                    DownloadStatus.DOWNLOADING -> Lumen.MoonGold
                                     else -> Lumen.TextMuted
                                 }
                                 Box(
@@ -186,9 +186,9 @@ fun DownloadRoute(onBack: () -> Unit) {
 }
 
 private fun statusText(status: DownloadStatus) = when (status) {
-    DownloadStatus.Pending -> "等待中"
-    DownloadStatus.Downloading -> "放映中"
-    DownloadStatus.Paused -> "已暂停"
-    DownloadStatus.Completed -> "已完成"
-    DownloadStatus.Failed -> "失败"
+    DownloadStatus.PENDING -> "等待中"
+    DownloadStatus.DOWNLOADING -> "放映中"
+    DownloadStatus.PAUSED -> "已暂停"
+    DownloadStatus.COMPLETED -> "已完成"
+    DownloadStatus.FAILED -> "失败"
 }
