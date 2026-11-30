@@ -117,7 +117,7 @@ jobs:
         run: |
           mkdir -p artifacts
           APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -1)
-          cp "$APK" artifacts/MoonTV-Lumen-v0.2.0-release.apk
+          cp "$APK" artifacts/MoonTV-Lumen-v0.3.0-release.apk
           echo "=== APK 信息 ==="
           ls -lh artifacts/
           echo "=== 签名验证 ==="
