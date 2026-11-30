@@ -32,13 +32,14 @@ import kotlin.math.sin
 
 /**
  * 月相加载动画 —— 自绘，无 Lottie / 无第三方资源。
- * 外圈轨道旋转 + 内月盈亏呼吸。
+ * 外圈轨道旋转 + 内月盈亏呼吸。跟随当前主题配色。
  */
 @Composable
 fun MoonPhaseLoading(
     label: String = "正在搜索月光...",
     modifier: Modifier = Modifier,
 ) {
+    val p = LocalPalette.current
     val transition = rememberInfiniteTransition(label = "moonPhase")
     val orbit by transition.animateFloat(
         initialValue = 0f,
@@ -69,10 +70,9 @@ fun MoonPhaseLoading(
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(76.dp)) {
             Canvas(modifier = Modifier.size(76.dp)) {
                 val c = Offset(size.width / 2, size.height / 2)
-                // 轨道环（缺一段）
                 rotate(orbit) {
                     drawArc(
-                        color = Lumen.MoonGold.copy(alpha = 0.45f),
+                        color = p.MoonGold.copy(alpha = 0.45f),
                         startAngle = 0f,
                         sweepAngle = 280f,
                         useCenter = false,
@@ -80,27 +80,24 @@ fun MoonPhaseLoading(
                         size = androidx.compose.ui.geometry.Size(68.dp.toPx(), 68.dp.toPx()),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()),
                     )
-                    // 轨道上的小星
                     val angle = Math.toRadians(0.0)
                     drawCircle(
-                        color = Lumen.MoonGoldBright,
+                        color = p.MoonGoldBright,
                         radius = 2.5.dp.toPx(),
                         center = Offset(c.x + 34.dp.toPx() * cos(angle).toFloat(), c.y + 34.dp.toPx() * sin(angle).toFloat()),
                     )
                 }
-                // 月体
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Lumen.MoonGoldBright, Lumen.MoonGold, Lumen.GoldDeep),
+                        colors = listOf(p.MoonGoldBright, p.MoonGold, p.GoldDeep),
                         center = Offset(c.x - 5.dp.toPx(), c.y - 5.dp.toPx()),
                     ),
                     radius = 20.dp.toPx(),
                     center = c,
                     alpha = glow,
                 )
-                // 月面阴影（模拟盈亏）：从右向左的遮蔽圆
                 drawCircle(
-                    color = Lumen.Night,
+                    color = p.Night,
                     radius = 20.dp.toPx() * (1.25f - phase),
                     center = Offset(c.x + 10.dp.toPx() * phase, c.y - 2.dp.toPx()),
                 )
@@ -110,18 +107,19 @@ fun MoonPhaseLoading(
         Text(
             label,
             style = LumenTypography.labelMedium,
-            color = Lumen.TextSecondary,
+            color = p.TextSecondary,
             textAlign = TextAlign.Center,
         )
     }
 }
 
-/** 流光进度条 —— 金银蓝渐变流动 */
+/** 流光进度条 —— 金银蓝渐变流动，跟随主题 */
 @Composable
 fun ShimmerBar(
     progress: Float,
     modifier: Modifier = Modifier,
 ) {
+    val p = LocalPalette.current
     val transition = rememberInfiniteTransition(label = "shimmer")
     val shift by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -134,11 +132,11 @@ fun ShimmerBar(
         drawRoundRect(
             brush = Brush.horizontalGradient(
                 colors = listOf(
-                    Lumen.MoonGold.copy(alpha = 0.25f),
-                    Lumen.MoonGold,
-                    Lumen.Amber,
-                    Lumen.MoonBlue,
-                    Lumen.MoonGold.copy(alpha = 0.25f),
+                    p.MoonGold.copy(alpha = 0.25f),
+                    p.MoonGold,
+                    p.Amber,
+                    p.MoonBlue,
+                    p.MoonGold.copy(alpha = 0.25f),
                 ),
             ),
             size = androidx.compose.ui.geometry.Size(w * progress.coerceIn(0f, 1f), h),
@@ -147,54 +145,51 @@ fun ShimmerBar(
     }
 }
 
-/** 空状态插画 —— 自绘「空放映厅」矢量图 */
+/** 空状态插画 —— 自绘「空放映厅」矢量图，跟随主题 */
 @Composable
 fun EmptyProjection(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
 ) {
+    val p = LocalPalette.current
     Column(modifier = modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(modifier = Modifier.size(140.dp)) {
             val c = Offset(size.width / 2, size.height / 2)
-            // 银幕
             drawRoundRect(
-                color = Lumen.Surface,
+                color = p.Surface,
                 topLeft = Offset(c.x - 52.dp.toPx(), c.y - 40.dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(104.dp.toPx(), 70.dp.toPx()),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
             )
             drawRoundRect(
-                color = Lumen.Border,
+                color = p.Border,
                 topLeft = Offset(c.x - 52.dp.toPx(), c.y - 40.dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(104.dp.toPx(), 70.dp.toPx()),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
             )
-            // 银幕中的月牙
             drawCircle(
-                color = Lumen.MoonGold.copy(alpha = 0.85f),
+                color = p.MoonGold.copy(alpha = 0.85f),
                 radius = 18.dp.toPx(),
                 center = Offset(c.x, c.y - 5.dp.toPx()),
             )
             drawCircle(
-                color = Lumen.Surface,
+                color = p.Surface,
                 radius = 14.dp.toPx(),
                 center = Offset(c.x + 8.dp.toPx(), c.y - 10.dp.toPx()),
             )
-            // 座椅剪影
             for (i in -1..1) {
                 drawRoundRect(
-                    color = Lumen.SurfaceRaised,
+                    color = p.SurfaceRaised,
                     topLeft = Offset(c.x + i * 26.dp.toPx() - 8.dp.toPx(), c.y + 42.dp.toPx()),
                     size = androidx.compose.ui.geometry.Size(16.dp.toPx(), 20.dp.toPx()),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
                 )
             }
-            // 放映光束
             drawLine(
                 brush = Brush.linearGradient(
-                    colors = listOf(Lumen.MoonGold.copy(alpha = 0.35f), Color.Transparent),
+                    colors = listOf(p.MoonGold.copy(alpha = 0.35f), Color.Transparent),
                 ),
                 start = Offset(c.x, c.y + 60.dp.toPx()),
                 end = Offset(c.x, c.y - 15.dp.toPx()),
@@ -202,12 +197,12 @@ fun EmptyProjection(
             )
         }
         Spacer(Modifier.height(12.dp))
-        Text(title, style = LumenTypography.titleMedium, color = Lumen.TextPrimary)
+        Text(title, style = LumenTypography.titleMedium, color = p.TextPrimary)
         Spacer(Modifier.height(6.dp))
         Text(
             subtitle,
             style = LumenTypography.bodyMedium,
-            color = Lumen.TextMuted,
+            color = p.TextMuted,
             textAlign = TextAlign.Center,
             modifier = Modifier.width(220.dp),
         )

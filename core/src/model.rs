@@ -32,6 +32,13 @@ impl ApiSite {
     }
 }
 
+/// 影视分类（来自 CMS V10 的 `?ac=list` 接口）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct Category {
+    pub id: String,
+    pub name: String,
+}
+
 /// 搜索结果条目（聚合去重后的统一形态）
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct MediaItem {

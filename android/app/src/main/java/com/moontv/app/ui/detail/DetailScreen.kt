@@ -70,6 +70,10 @@ class DetailViewModel(
     val detail: StateFlow<MediaDetail?> = _detail.asStateFlow()
     var error by mutableStateOf<String?>(null)
         private set
+    var isFavorite by mutableStateOf(false)
+        private set
+    var downloadHint by mutableStateOf<String?>(null)
+        private set
 
     init {
         viewModelScope.launch {
@@ -78,6 +82,42 @@ class DetailViewModel(
             } catch (e: Exception) {
                 error = e.message ?: "加载详情失败"
             }
+            isFavorite = try { client.isFavorite(mediaId, sourceKey) } catch (_: Exception) { false }
+        }
+    }
+
+    fun toggleFavorite() {
+        viewModelScope.launch {
+            val d = _detail.value
+            if (isFavorite) {
+                try { client.removeFavorite(mediaId, sourceKey) } catch (_: Exception) {}
+                isFavorite = false
+            } else {
+                if (d != null) {
+                    try {
+                        client.addFavorite(
+                            com.moontv.core.Favorite(mediaId, sourceKey, d.title, d.poster, System.currentTimeMillis() / 1000)
+                        )
+                        isFavorite = true
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    fun downloadEpisode(lineIndex: Int, episodeIndex: Int) {
+        val d = _detail.value ?: return
+        val ep = d.playLines.getOrNull(lineIndex)?.episodes?.getOrNull(episodeIndex) ?: return
+        viewModelScope.launch {
+            try {
+                val id = client.createDownloadTask(d.title, ep.label, ep.url)
+                client.startDownload(id)
+                downloadHint = "已加入下载队列：${ep.label}"
+            } catch (e: Exception) {
+                downloadHint = "下载失败：${e.message}"
+            }
+            kotlinx.coroutines.delay(2000)
+            downloadHint = null
         }
     }
 }
@@ -106,7 +146,19 @@ fun DetailRoute(
             detail == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 MoonPhaseLoading("正在冲洗胶片...")
             }
-            else -> DetailContent(detail!!, onPlay, onBack)
+            else -> {
+                DetailContent(detail!!, vm, onPlay, onBack)
+                if (vm.downloadHint != null) {
+                    Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.TopCenter) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(20.dp)).background(Lumen.Surface)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(vm.downloadHint!!, style = LumenTypography.labelMedium, color = Lumen.MoonGold)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -114,6 +166,7 @@ fun DetailRoute(
 @Composable
 private fun DetailContent(
     detail: MediaDetail,
+    vm: DetailViewModel,
     onPlay: (Int, Int) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -141,18 +194,34 @@ private fun DetailContent(
                         ),
                     ),
                 )
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.padding(16.dp).size(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Lumen.Night.copy(alpha = 0.6f)),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_lumen_back),
-                        contentDescription = "返回",
-                        tint = Lumen.MoonGold,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Row(modifier = Modifier.padding(16.dp)) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Lumen.Night.copy(alpha = 0.6f)),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lumen_back),
+                            contentDescription = "返回",
+                            tint = Lumen.MoonGold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = { vm.toggleFavorite() },
+                        modifier = Modifier.size(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Lumen.Night.copy(alpha = 0.6f)),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lumen_favorite),
+                            contentDescription = "收藏",
+                            tint = if (vm.isFavorite) Lumen.Error else Lumen.MoonGold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
                 Column(
                     modifier = Modifier.align(Alignment.BottomStart).padding(20.dp),
@@ -271,8 +340,19 @@ private fun DetailContent(
                                 color = Lumen.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 4.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
+                            IconButton(
+                                onClick = { vm.downloadEpisode(selectedLine, epIndex) },
+                                modifier = Modifier.align(Alignment.TopEnd).size(24.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_lumen_download),
+                                    contentDescription = "下载",
+                                    tint = Lumen.MoonGold,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                         }
                     }
                 }

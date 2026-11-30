@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 光晕 -->
+    <path
+        android:pathData="M54,34 m-30,0 a30,30 0 1,1 60,0 a30,30 0 1,1 -60,0"
+        android:fillColor="#E8C87A"
+        android:fillAlpha="0.10" />
+    <!-- 月牙：两个圆相减的视觉（外月金 + 遮挡圆用背景色） -->
+    <path
+        android:pathData="M54,30 A24,24 0 1,0 54,78 A20,20 0 1,1 54,30 Z"
+        android:fillColor="#E8C87A" />
+    <path
+        android:pathData="M54,30 A24,24 0 1,0 54,78 A20,20 0 1,1 54,30 Z"
+        android:fillColor="#FFF3D0"
+        android:fillAlpha="0.35" />
+    <!-- 星点 -->
+    <path
+        android:pathData="M78,32 l1.6,4 l4,1.6 l-4,1.6 l-1.6,4 l-1.6,-4 l-4,-1.6 l4,-1.6 Z"
+        android:fillColor="#FFF3D0" />
+    <circle android:cx="30" android:cy="74" android:r="1.8" android:fillColor="#7B9FE8" />
+    <circle android:cx="80" android:cy="66" android:r="1.4" android:fillColor="#7B9FE8" />
+    <!-- 底部胶片穿孔条 -->
+    <path
+        android:pathData="M30,88 h48 a4,4 0 0,1 4,4 v2 a4,4 0 0,1 -4,4 h-48 a4,4 0 0,1 -4,-4 v-2 a4,4 0 0,1 4,-4 Z"
+        android:fillColor="#E8C87A"
+        android:fillAlpha="0.25" />
+</vector>

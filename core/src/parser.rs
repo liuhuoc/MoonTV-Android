@@ -9,7 +9,7 @@ use anyhow::{anyhow, Result};
 use regex::Regex;
 use serde_json::Value;
 
-use crate::model::{ApiSite, Episode, MediaDetail, MediaItem, PlayLine};
+use crate::model::{ApiSite, Category, Episode, MediaDetail, MediaItem, PlayLine};
 
 static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").unwrap());
 static WS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
@@ -88,6 +88,37 @@ pub fn parse_search_response(json: &str, site: &ApiSite) -> Result<Vec<MediaItem
         });
     }
     Ok(items)
+}
+
+/// 解析分类列表响应
+///
+/// CMS V10 常见字段名为 `class`，也有用 `type` / `categories` 的。
+/// 每个分类项支持 `type_id`/`id` 与 `type_name`/`name` 两种命名。
+pub fn parse_categories_response(json: &str) -> Result<Vec<Category>> {
+    let value: Value = serde_json::from_str(json)
+        .map_err(|e| anyhow!("JSON 解析失败: {}", e))?;
+
+    let arr = value
+        .get("class")
+        .or_else(|| value.get("type"))
+        .or_else(|| value.get("categories"))
+        .and_then(|v| v.as_array())
+        .or_else(|| value.as_array())
+        .ok_or_else(|| anyhow!("响应中缺少分类数组"))?;
+
+    let mut out = Vec::with_capacity(arr.len());
+    for raw in arr {
+        let id = clean_string(raw.get("type_id"))
+            .or_else(|| clean_string(raw.get("id")))
+            .unwrap_or_default();
+        let name = clean_string(raw.get("type_name"))
+            .or_else(|| clean_string(raw.get("name")))
+            .or_else(|| clean_string(raw.get("type")));
+        if let Some(name) = name {
+            out.push(Category { id, name });
+        }
+    }
+    Ok(out)
 }
 
 /// 解析详情响应（取 list 第一条）

@@ -797,6 +797,10 @@ internal open class UniffiVTableCallbackInterfaceDownloadListener(
 
 
 
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -818,11 +822,15 @@ fun uniffi_moontv_core_checksum_method_moontvclient_all_sites(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_cancel_download(
 ): Short
+fun uniffi_moontv_core_checksum_method_moontvclient_categories(
+): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_create_download_task(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_delete_download_task(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_delete_play_record(
+): Short
+fun uniffi_moontv_core_checksum_method_moontvclient_discover(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_get_detail(
 ): Short
@@ -926,12 +934,16 @@ fun uniffi_moontv_core_fn_method_moontvclient_all_sites(`ptr`: Pointer,uniffi_ou
 ): RustBuffer.ByValue
 fun uniffi_moontv_core_fn_method_moontvclient_cancel_download(`ptr`: Pointer,`id`: RustBuffer.ByValue,
 ): Long
+fun uniffi_moontv_core_fn_method_moontvclient_categories(`ptr`: Pointer,
+): Long
 fun uniffi_moontv_core_fn_method_moontvclient_create_download_task(`ptr`: Pointer,`title`: RustBuffer.ByValue,`episodeLabel`: RustBuffer.ByValue,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_moontv_core_fn_method_moontvclient_delete_download_task(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_moontv_core_fn_method_moontvclient_delete_play_record(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,`sourceKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_moontv_core_fn_method_moontvclient_discover(`ptr`: Pointer,`category`: RustBuffer.ByValue,`page`: Long,
+): Long
 fun uniffi_moontv_core_fn_method_moontvclient_get_detail(`ptr`: Pointer,`siteKey`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,
 ): Long
 fun uniffi_moontv_core_fn_method_moontvclient_get_play_record(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,`sourceKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1103,6 +1115,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_cancel_download() != 3833.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_moontv_core_checksum_method_moontvclient_categories() != 32020.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_create_download_task() != 29511.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1110,6 +1125,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_delete_play_record() != 16658.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_moontv_core_checksum_method_moontvclient_discover() != 10517.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_get_detail() != 28981.toShort()) {
@@ -1691,11 +1709,21 @@ public interface MoonTvClientInterface {
     
     suspend fun `cancelDownload`(`id`: kotlin.String)
     
+    /**
+     * 分类列表
+     */
+    suspend fun `categories`(): List<Category>
+    
     fun `createDownloadTask`(`title`: kotlin.String, `episodeLabel`: kotlin.String, `url`: kotlin.String): kotlin.String
     
     fun `deleteDownloadTask`(`id`: kotlin.String)
     
     fun `deletePlayRecord`(`mediaId`: kotlin.String, `sourceKey`: kotlin.String)
+    
+    /**
+     * 发现页：按分类分页拉取并聚合；category 传空字符串表示全部最新
+     */
+    suspend fun `discover`(`category`: kotlin.String, `page`: kotlin.ULong): SearchOutcome
     
     suspend fun `getDetail`(`siteKey`: kotlin.String, `id`: kotlin.String): MediaDetail
     
@@ -1872,6 +1900,30 @@ open class MoonTvClient: Disposable, AutoCloseable, MoonTvClientInterface
     }
 
     
+    /**
+     * 分类列表
+     */
+    @Throws(MoonTvException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `categories`() : List<Category> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_moontv_core_fn_method_moontvclient_categories(
+                thisPtr,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeCategory.lift(it) },
+        // Error FFI converter
+        MoonTvException.ErrorHandler,
+    )
+    }
+
+    
     @Throws(MoonTvException::class)override fun `createDownloadTask`(`title`: kotlin.String, `episodeLabel`: kotlin.String, `url`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -1907,6 +1959,29 @@ open class MoonTvClient: Disposable, AutoCloseable, MoonTvClientInterface
     }
     
     
+
+    
+    /**
+     * 发现页：按分类分页拉取并聚合；category 传空字符串表示全部最新
+     */
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `discover`(`category`: kotlin.String, `page`: kotlin.ULong) : SearchOutcome {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_moontv_core_fn_method_moontvclient_discover(
+                thisPtr,
+                FfiConverterString.lower(`category`),FfiConverterULong.lower(`page`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeSearchOutcome.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
 
     
     @Throws(MoonTvException::class)
@@ -2247,6 +2322,41 @@ public object FfiConverterTypeApiSite: FfiConverterRustBuffer<ApiSite> {
             FfiConverterOptionalString.write(value.`detail`, buf)
             FfiConverterBoolean.write(value.`enabled`, buf)
             FfiConverterInt.write(value.`priority`, buf)
+    }
+}
+
+
+
+/**
+ * 影视分类（来自 CMS V10 的 `?ac=list` 接口）
+ */
+data class Category (
+    var `id`: kotlin.String, 
+    var `name`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCategory: FfiConverterRustBuffer<Category> {
+    override fun read(buf: ByteBuffer): Category {
+        return Category(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Category) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`)
+    )
+
+    override fun write(value: Category, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
     }
 }
 
@@ -3154,6 +3264,34 @@ public object FfiConverterSequenceTypeApiSite: FfiConverterRustBuffer<List<ApiSi
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeApiSite.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCategory: FfiConverterRustBuffer<List<Category>> {
+    override fun read(buf: ByteBuffer): List<Category> {
+        val len = buf.getInt()
+        return List<Category>(len) {
+            FfiConverterTypeCategory.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Category>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCategory.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Category>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCategory.write(it, buf)
         }
     }
 }

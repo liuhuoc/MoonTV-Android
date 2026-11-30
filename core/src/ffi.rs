@@ -70,6 +70,16 @@ impl MoonTvClient {
         self.inner.search(&keyword).await
     }
 
+    /// 发现页：按分类分页拉取并聚合；category 传空字符串表示全部最新
+    pub async fn discover(&self, category: String, page: u64) -> SearchOutcome {
+        self.inner.discover(&category, page as u32).await
+    }
+
+    /// 分类列表
+    pub async fn categories(&self) -> Result<Vec<Category>, MoonTvError> {
+        Ok(self.inner.categories().await?)
+    }
+
     pub async fn get_detail(&self, site_key: String, id: String) -> Result<MediaDetail, MoonTvError> {
         Ok(self.inner.get_detail(&site_key, &id).await?)
     }

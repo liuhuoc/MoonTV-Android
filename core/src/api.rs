@@ -103,6 +103,16 @@ impl MoonTV {
         self.search.search(keyword).await
     }
 
+    /// 发现页：按分类分页拉取并聚合（category 为空表示全部最新）
+    pub async fn discover(&self, category: &str, page: u32) -> SearchOutcome {
+        self.search.discover(category, page).await
+    }
+
+    /// 分类列表
+    pub async fn categories(&self) -> Result<Vec<crate::model::Category>> {
+        self.search.categories().await
+    }
+
     pub async fn get_detail(&self, site_key: &str, id: &str) -> Result<MediaDetail> {
         let site = self
             .registry

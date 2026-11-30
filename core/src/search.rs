@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use reqwest::{Client, Url};
 
-use crate::model::{ApiSite, MediaDetail, MediaItem, SearchOutcome, SourceOutcome};
-use crate::parser::{parse_detail_response, parse_search_response};
+use crate::model::{ApiSite, Category, MediaDetail, MediaItem, SearchOutcome, SourceOutcome};
+use crate::parser::{parse_categories_response, parse_detail_response, parse_search_response};
 use crate::source::SourceRegistry;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36";
@@ -114,6 +114,98 @@ impl SearchEngine {
         }
     }
 
+    /// 发现页：从健康源拉取「按分类 + 分页」的列表并聚合去重。
+    ///
+    /// category 为空时拉取全部最新（CMS 的 videolist 列表），
+    /// 非空时按分类名过滤。结果与搜索一致复用 SearchOutcome 结构。
+    pub async fn discover(&self, category: &str, page: u32) -> SearchOutcome {
+        let started = Instant::now();
+        let sites = self.registry.ranked_sites();
+        let page = page.max(1);
+
+        let mut handles = Vec::with_capacity(sites.len());
+        for site in sites {
+            let http = self.http.clone();
+            let site_for_task = site.clone();
+            let cat = category.to_string();
+            let timeout = self.timeout;
+            handles.push(tokio::spawn(async move {
+                let started = Instant::now();
+                let result = fetch_discover(&http, &site_for_task, &cat, page, timeout).await;
+                (site_for_task, result, started.elapsed().as_millis() as u64)
+            }));
+        }
+
+        let mut all_items = Vec::new();
+        let mut outcomes = Vec::with_capacity(handles.len());
+        for handle in handles {
+            match handle.await {
+                Ok((site, Ok(items), ms)) => {
+                    self.registry.record_success(&site.key);
+                    outcomes.push(SourceOutcome {
+                        source_key: site.key.clone(),
+                        source_name: site.name.clone(),
+                        success: true,
+                        item_count: items.len() as u32,
+                        error: None,
+                        elapsed_ms: ms,
+                    });
+                    all_items.extend(items);
+                }
+                Ok((site, Err(err), ms)) => {
+                    self.registry.record_failure(&site.key);
+                    outcomes.push(SourceOutcome {
+                        source_key: site.key.clone(),
+                        source_name: site.name.clone(),
+                        success: false,
+                        item_count: 0,
+                        error: Some(format!("{:#}", err)),
+                        elapsed_ms: ms,
+                    });
+                }
+                Err(err) => {
+                    outcomes.push(SourceOutcome {
+                        source_key: String::new(),
+                        source_name: "未知源".to_string(),
+                        success: false,
+                        item_count: 0,
+                        error: Some(format!("任务异常: {}", err)),
+                        elapsed_ms: 0,
+                    });
+                }
+            }
+        }
+
+        SearchOutcome {
+            items: deduplicate(all_items),
+            sources: outcomes,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        }
+    }
+
+    /// 分类列表：从健康源中依次尝试，取第一个成功返回非空的分类集合。
+    pub async fn categories(&self) -> Result<Vec<Category>> {
+        let sites = self.registry.ranked_sites();
+        let mut last_err = None;
+        for site in sites {
+            match fetch_categories(&self.http, &site, self.timeout).await {
+                Ok(cats) if !cats.is_empty() => {
+                    self.registry.record_success(&site.key);
+                    return Ok(cats);
+                }
+                Ok(_) => {
+                    self.registry.record_failure(&site.key);
+                    last_err = Some(anyhow!("源 {} 返回空分类", site.name));
+                }
+                Err(err) => {
+                    self.registry.record_failure(&site.key);
+                    last_err = Some(err);
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| anyhow!("没有可用的视频源")))
+    }
+
     /// 获取单个作品详情
     pub async fn get_detail(&self, site: &ApiSite, id: &str) -> Result<MediaDetail> {
         let mut url = Url::parse(site.api.trim_end_matches('/'))
@@ -164,6 +256,63 @@ async fn fetch_search(
     }
     let json = resp.text().await?;
     parse_search_response(&json, site)
+}
+
+async fn fetch_discover(
+    http: &Client,
+    site: &ApiSite,
+    category: &str,
+    page: u32,
+    timeout: Duration,
+) -> Result<Vec<MediaItem>> {
+    let mut url = Url::parse(site.api.trim_end_matches('/'))
+        .map_err(|e| anyhow!("源地址非法: {}", e))?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("ac", "videolist");
+        pairs.append_pair("pg", &page.to_string());
+        if !category.trim().is_empty() {
+            pairs.append_pair("t", category.trim());
+        }
+    }
+
+    let resp = http
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|e| anyhow!("请求失败: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(anyhow!("HTTP {}", resp.status()));
+    }
+    let json = resp.text().await?;
+    parse_search_response(&json, site)
+}
+
+async fn fetch_categories(
+    http: &Client,
+    site: &ApiSite,
+    timeout: Duration,
+) -> Result<Vec<Category>> {
+    let mut url = Url::parse(site.api.trim_end_matches('/'))
+        .map_err(|e| anyhow!("源地址非法: {}", e))?;
+    url.query_pairs_mut().append_pair("ac", "list");
+
+    let resp = http
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|e| anyhow!("请求失败: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(anyhow!("HTTP {}", resp.status()));
+    }
+    let json = resp.text().await?;
+    parse_categories_response(&json)
 }
 
 /// 标题归一化：去空白和标点，保留字母数字与汉字，转小写
