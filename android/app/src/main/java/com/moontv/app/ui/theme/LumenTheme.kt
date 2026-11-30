@@ -34,46 +34,55 @@ data class LumenPalette(
     val TextMuted: Color,
     val Success: Color,
     val Error: Color,
+    /** 图片上的压暗遮罩，保证白字可读 */
+    val Scrim: Color = Color(0xB3000000),
 )
 
-/** 夜间：深靛夜幕 + 月光金 */
+/**
+ * 夜间：中性深灰底 + 克制的暖金强调。
+ *
+ * 之前的版本把金色同时用在标题、按钮、描边、角标上，饱和度过高显得廉价。
+ * 现在金色只出现在「可操作」与「强调」位置，大面积交给中性色分层。
+ */
 val LumenNightPalette = LumenPalette(
-    Night = Color(0xFF0B0E14),
-    Surface = Color(0xFF171C27),
-    SurfaceRaised = Color(0xFF1E2533),
-    Border = Color(0xFF2A3242),
-    BorderGold = Color(0xFF7A6432),
-    MoonGold = Color(0xFFE8C87A),
-    MoonGoldBright = Color(0xFFFFF3D0),
-    Amber = Color(0xFFF0A868),
-    GoldDeep = Color(0xFFB98B3E),
-    MoonBlue = Color(0xFF7B9FE8),
-    MoonBlueBright = Color(0xFFB8D0FF),
-    TextPrimary = Color(0xFFF2F4FA),
-    TextSecondary = Color(0xFF8E97A8),
-    TextMuted = Color(0xFF6E7890),
+    Night = Color(0xFF0A0B0F),
+    Surface = Color(0xFF14161C),
+    SurfaceRaised = Color(0xFF1C1F27),
+    Border = Color(0xFF262A34),
+    BorderGold = Color(0xFF5C4A2A),
+    MoonGold = Color(0xFFF0BE7A),
+    MoonGoldBright = Color(0xFFFFE7BE),
+    Amber = Color(0xFFE29A5C),
+    GoldDeep = Color(0xFF9A7136),
+    MoonBlue = Color(0xFF8CA6F5),
+    MoonBlueBright = Color(0xFFC2D2FF),
+    TextPrimary = Color(0xFFEDEFF4),
+    TextSecondary = Color(0xFF9AA2B1),
+    TextMuted = Color(0xFF6B7280),
     Success = Color(0xFF5FD4A0),
     Error = Color(0xFFF0837A),
+    Scrim = Color(0xB3000000),
 )
 
-/** 日间：暖白胶片 + 晨曦金，保证对比度 */
+/** 日间：冷白纸面 + 深金强调，避免整页发黄 */
 val LumenDayPalette = LumenPalette(
-    Night = Color(0xFFF5F1E8),
+    Night = Color(0xFFF4F5F7),
     Surface = Color(0xFFFFFFFF),
-    SurfaceRaised = Color(0xFFEFEAE0),
-    Border = Color(0xFFDED6C6),
-    BorderGold = Color(0xFFC9A95F),
-    MoonGold = Color(0xFF9A6B12),
-    MoonGoldBright = Color(0xFF6E4A05),
-    Amber = Color(0xFFB5651D),
-    GoldDeep = Color(0xFF7A5408),
-    MoonBlue = Color(0xFF3E63B8),
-    MoonBlueBright = Color(0xFF2A4A94),
-    TextPrimary = Color(0xFF1C1A16),
-    TextSecondary = Color(0xFF5F594E),
-    TextMuted = Color(0xFF8A8273),
+    SurfaceRaised = Color(0xFFEEF1F5),
+    Border = Color(0xFFE1E5EC),
+    BorderGold = Color(0xFFD8C08E),
+    MoonGold = Color(0xFF9A6A1E),
+    MoonGoldBright = Color(0xFF6B4708),
+    Amber = Color(0xFFA85E22),
+    GoldDeep = Color(0xFF7A5410),
+    MoonBlue = Color(0xFF3A5FC8),
+    MoonBlueBright = Color(0xFF26408F),
+    TextPrimary = Color(0xFF16181D),
+    TextSecondary = Color(0xFF565E6C),
+    TextMuted = Color(0xFF8A919F),
     Success = Color(0xFF1E8A5F),
     Error = Color(0xFFC2392E),
+    Scrim = Color(0x99000000),
 )
 
 /**

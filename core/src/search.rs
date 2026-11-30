@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use reqwest::{Client, Url};
+use tokio::sync::RwLock;
 
 use crate::model::{ApiSite, Category, MediaDetail, MediaItem, SearchOutcome, SourceOutcome};
 use crate::parser::{parse_categories_response, parse_detail_response, parse_search_response};
@@ -16,11 +17,15 @@ use crate::source::SourceRegistry;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+/// 每源分类表在内存里缓存 30 分钟：分类几乎不变，没必要每次进分类页都重拉
+const CATEGORY_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
 pub struct SearchEngine {
     registry: Arc<SourceRegistry>,
     http: Client,
     timeout: Duration,
+    /// source_key -> 该源的分类表
+    category_cache: RwLock<Option<(Instant, HashMap<String, Vec<Category>>)>>,
 }
 
 impl SearchEngine {
@@ -32,6 +37,7 @@ impl SearchEngine {
                 .build()
                 .expect("HTTP client 初始化失败"),
             timeout: DEFAULT_TIMEOUT,
+            category_cache: RwLock::new(None),
         }
     }
 
@@ -116,22 +122,92 @@ impl SearchEngine {
 
     /// 发现页：从健康源拉取「按分类 + 分页」的列表并聚合去重。
     ///
-    /// category 为空时拉取全部最新（CMS 的 videolist 列表），
-    /// 非空时按分类名过滤。结果与搜索一致复用 SearchOutcome 结构。
+    /// category 是**分类名**（如「电影」）。CMS V10 的 `t` 参数要的是各源自己的
+    /// type_id，直接把中文名传给源站等于没过滤——这正是之前每个分类都返回同一批
+    /// 推荐的原因。这里先把每源的分类表拉出来（内存缓存 30 分钟），把名称映射成
+    /// 各自源的 type_id 再请求。
     pub async fn discover(&self, category: &str, page: u32) -> SearchOutcome {
-        let started = Instant::now();
+        let name = category.trim().to_string();
         let sites = self.registry.ranked_sites();
+
+        let mut targets: Vec<(ApiSite, Option<String>)> = Vec::with_capacity(sites.len());
+        if name.is_empty() {
+            targets = sites.into_iter().map(|s| (s, None)).collect();
+        } else {
+            let index = self.category_index().await;
+            for site in sites {
+                if let Some(cats) = index.get(&site.key) {
+                    if let Some(cat) = cats.iter().find(|c| category_matches(&name, &c.name)) {
+                        targets.push((site, Some(cat.id.clone())));
+                    }
+                }
+            }
+            // 拿不到任何源的分类表时退化为直传，至少不至于空列表
+            if targets.is_empty() {
+                targets = self
+                    .registry
+                    .ranked_sites()
+                    .into_iter()
+                    .map(|s| (s, Some(name.clone())))
+                    .collect();
+            }
+        }
+
+        self.run_discover(targets, page).await
+    }
+
+    /// 并发拉取每源分类表，内存缓存 30 分钟
+    pub async fn category_index(&self) -> HashMap<String, Vec<Category>> {
+        {
+            let guard = self.category_cache.read().await;
+            if let Some((ts, map)) = guard.as_ref() {
+                if ts.elapsed() < CATEGORY_CACHE_TTL {
+                    return map.clone();
+                }
+            }
+        }
+
+        let mut handles = Vec::new();
+        for site in self.registry.ranked_sites() {
+            let http = self.http.clone();
+            let timeout = self.timeout;
+            handles.push(tokio::spawn(async move {
+                let r = fetch_categories(&http, &site, timeout).await;
+                (site.key, r)
+            }));
+        }
+
+        let mut map: HashMap<String, Vec<Category>> = HashMap::new();
+        for handle in handles {
+            if let Ok((key, Ok(cats))) = handle.await {
+                if !cats.is_empty() {
+                    map.insert(key, cats);
+                }
+            }
+        }
+
+        let mut guard = self.category_cache.write().await;
+        *guard = Some((Instant::now(), map.clone()));
+        map
+    }
+
+    /// 对指定 (源, type_id) 组合分页拉取并聚合
+    async fn run_discover(
+        &self,
+        targets: Vec<(ApiSite, Option<String>)>,
+        page: u32,
+    ) -> SearchOutcome {
+        let started = Instant::now();
         let page = page.max(1);
 
-        let mut handles = Vec::with_capacity(sites.len());
-        for site in sites {
+        let mut handles = Vec::with_capacity(targets.len());
+        for (site, type_id) in targets {
             let http = self.http.clone();
             let site_for_task = site.clone();
-            let cat = category.to_string();
             let timeout = self.timeout;
             handles.push(tokio::spawn(async move {
                 let started = Instant::now();
-                let result = fetch_discover(&http, &site_for_task, &cat, page, timeout).await;
+                let result = fetch_discover(&http, &site_for_task, type_id.as_deref(), page, timeout).await;
                 (site_for_task, result, started.elapsed().as_millis() as u64)
             }));
         }
@@ -261,7 +337,7 @@ async fn fetch_search(
 async fn fetch_discover(
     http: &Client,
     site: &ApiSite,
-    category: &str,
+    type_id: Option<&str>,
     page: u32,
     timeout: Duration,
 ) -> Result<Vec<MediaItem>> {
@@ -271,8 +347,8 @@ async fn fetch_discover(
         let mut pairs = url.query_pairs_mut();
         pairs.append_pair("ac", "videolist");
         pairs.append_pair("pg", &page.to_string());
-        if !category.trim().is_empty() {
-            pairs.append_pair("t", category.trim());
+        if let Some(id) = type_id.map(str::trim).filter(|s| !s.is_empty()) {
+            pairs.append_pair("t", id);
         }
     }
 
@@ -322,6 +398,17 @@ fn normalize_title(title: &str) -> String {
         .filter(|c| c.is_alphanumeric())
         .flat_map(|c| c.to_lowercase())
         .collect()
+}
+
+/// 分类名匹配：不同源对同一分类的命名略有差异（电影 / 电影片 / 动作片），
+/// 用「相等或互相包含」做宽松匹配，避免因为一个字差异整个分类空掉。
+fn category_matches(wanted: &str, actual: &str) -> bool {
+    let w = wanted.trim();
+    let a = actual.trim();
+    if w.is_empty() || a.is_empty() {
+        return false;
+    }
+    w == a || w.contains(a) || a.contains(w)
 }
 
 /// 按「归一化标题 + 年份」去重

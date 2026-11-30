@@ -4,6 +4,7 @@
 //! 编译产物通过 UniFFI 暴露给 Android (Kotlin)，同一套逻辑也可编译到 CLI。
 
 pub mod api;
+pub mod douban;
 pub mod ffi;
 pub mod download;
 pub mod model;

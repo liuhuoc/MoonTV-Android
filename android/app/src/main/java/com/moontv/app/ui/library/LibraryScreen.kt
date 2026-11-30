@@ -17,24 +17,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -43,228 +44,331 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.moontv.app.R
 import com.moontv.app.core.AppContainer
+import com.moontv.app.ui.components.PosterBox
 import com.moontv.app.ui.theme.EmptyProjection
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
+import com.moontv.app.ui.theme.MoonPhaseLoading
 import com.moontv.core.Favorite
 import com.moontv.core.PlayRecord
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class LibraryViewModel : ViewModel() {
     private val client = AppContainer.client
-    val favorites = mutableStateListOf<Favorite>()
-    val history = mutableStateListOf<PlayRecord>()
-    var tab by mutableStateOf(0)
+
+    var loading by mutableStateOf(true)
+        private set
+    var records by mutableStateOf<List<PlayRecord>>(emptyList())
+        private set
+    var favorites by mutableStateOf<List<Favorite>>(emptyList())
         private set
 
-    init { refresh() }
-
-    fun updateTab(value: Int) { tab = value }
+    init {
+        refresh()
+    }
 
     fun refresh() {
         viewModelScope.launch {
-            val (favs, recs) = withContext(Dispatchers.IO) {
-                val f = try { client.listFavorites() } catch (_: Exception) { emptyList() }
-                val r = try { client.listPlayRecords(200u) } catch (_: Exception) { emptyList() }
-                f to r
+            loading = true
+            val recs = withContext(Dispatchers.IO) {
+                try { client.listPlayRecords(200uL) } catch (_: Exception) { emptyList() }
             }
-            favorites.clear(); favorites.addAll(favs)
-            history.clear(); history.addAll(recs)
+            val favs = withContext(Dispatchers.IO) {
+                try { client.listFavorites() } catch (_: Exception) { emptyList() }
+            }
+            records = recs
+            favorites = favs
+            loading = false
         }
     }
 
-    fun removeFavorite(f: Favorite) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { try { client.removeFavorite(f.mediaId, f.sourceKey) } catch (_: Exception) {} }
-            favorites.remove(f)
-        }
-    }
-
-    fun removeHistory(r: PlayRecord) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { try { client.deletePlayRecord(r.mediaId, r.sourceKey) } catch (_: Exception) {} }
-            history.remove(r)
-        }
-    }
-
-    fun clearHistory() {
+    fun removeRecord(rec: PlayRecord) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                history.toList().forEach { try { client.deletePlayRecord(it.mediaId, it.sourceKey) } catch (_: Exception) {} }
+                try { client.deletePlayRecord(rec.mediaId, rec.sourceKey) } catch (_: Exception) {}
             }
-            history.clear()
+            records = records.filterNot { it.mediaId == rec.mediaId && it.sourceKey == rec.sourceKey }
+        }
+    }
+
+    fun removeFavorite(fav: Favorite) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                try { client.removeFavorite(fav.mediaId, fav.sourceKey) } catch (_: Exception) {}
+            }
+            favorites = favorites.filterNot { it.mediaId == fav.mediaId && it.sourceKey == fav.sourceKey }
+        }
+    }
+
+    fun clearRecords() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                records.forEach {
+                    try { client.deletePlayRecord(it.mediaId, it.sourceKey) } catch (_: Exception) {}
+                }
+            }
+            records = emptyList()
         }
     }
 }
 
 @Composable
-fun LibraryRoute(
-    onOpenDetail: (String, String) -> Unit,
-) {
+fun LibraryRoute(onOpenDetail: (String, String) -> Unit) {
     val vm: LibraryViewModel = viewModel()
     val p = LocalPalette.current
+    var tab by remember { mutableStateOf(0) } // 0=历史 1=收藏
 
     Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
-        // 标题 + Tab
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("我的片库", style = LumenTypography.headlineMedium, color = p.TextPrimary)
-            Spacer(Modifier.weight(1f))
-            if (vm.tab == 1 && vm.history.isNotEmpty()) {
+            Text(
+                "片库",
+                style = LumenTypography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = p.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            if (tab == 0 && vm.records.isNotEmpty()) {
                 Text(
-                    "清空",
-                    style = LumenTypography.labelMedium,
-                    color = p.MoonGold,
-                    modifier = Modifier.clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                    ) { vm.clearHistory() },
+                    "清空历史",
+                    style = LumenTypography.bodyMedium,
+                    color = p.TextMuted,
+                    modifier = Modifier.clickable { vm.clearRecords() },
                 )
             }
         }
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            LibraryTab("收藏 ${vm.favorites.size}", vm.tab == 0, p) { vm.updateTab(0) }
-            LibraryTab("观看历史 ${vm.history.size}", vm.tab == 1, p) { vm.updateTab(1) }
-        }
-        Spacer(Modifier.height(12.dp))
 
-        val isEmpty = if (vm.tab == 0) vm.favorites.isEmpty() else vm.history.isEmpty()
-        if (isEmpty) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyProjection(
-                    title = if (vm.tab == 0) "还没有收藏" else "还没有观看记录",
-                    subtitle = if (vm.tab == 0) "在详情页点收藏，喜欢的片子留在这里" else "看过的剧集会记录在这里，方便续播",
-                )
+        Spacer(Modifier.height(14.dp))
+
+        // 分段控件
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(p.Surface)
+                .padding(3.dp),
+        ) {
+            SegmentTab("观看历史", tab == 0, Modifier.weight(1f)) { tab = 0 }
+            SegmentTab("我的收藏", tab == 1, Modifier.weight(1f)) { tab = 1 }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        when {
+            vm.loading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    MoonPhaseLoading("正在整理你的片库...")
+                }
             }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (vm.tab == 0) {
-                    itemsIndexed(vm.favorites, key = { _, f -> "f_${f.sourceKey}_${f.mediaId}" }) { _, f ->
-                        FavoriteCard(f, onClick = { onOpenDetail(f.sourceKey, f.mediaId) }, onDelete = { vm.removeFavorite(f) })
+
+            tab == 0 -> {
+                if (vm.records.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyProjection(
+                            title = "还没有观看记录",
+                            subtitle = "随便看一集，这里就会记住你看到哪儿了",
+                        )
                     }
                 } else {
-                    itemsIndexed(vm.history, key = { _, r -> "h_${r.sourceKey}_${r.mediaId}" }) { _, r ->
-                        HistoryCard(r, onClick = { onOpenDetail(r.sourceKey, r.mediaId) }, onDelete = { vm.removeHistory(r) })
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(vm.records, key = { it.sourceKey + it.mediaId }) { rec ->
+                            HistoryRow(
+                                rec = rec,
+                                onClick = { onOpenDetail(rec.sourceKey, rec.mediaId) },
+                                onDelete = { vm.removeRecord(rec) },
+                            )
+                        }
                     }
                 }
-                item { Spacer(Modifier.height(80.dp)) }
+            }
+
+            else -> {
+                if (vm.favorites.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyProjection(
+                            title = "收藏夹是空的",
+                            subtitle = "在详情页点一下收藏，想看的片子就不会丢",
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        items(vm.favorites, key = { it.sourceKey + it.mediaId }) { fav ->
+                            Column {
+                                Box {
+                                    PosterBox(
+                                        url = fav.poster,
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+                                        placeholderText = fav.title,
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(p.Scrim)
+                                            .clickable { vm.removeFavorite(fav) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_lumen_delete),
+                                            contentDescription = "取消收藏",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    fav.title,
+                                    style = LumenTypography.bodyMedium,
+                                    color = p.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable {
+                                        onOpenDetail(fav.sourceKey, fav.mediaId)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LibraryTab(label: String, active: Boolean, p: com.moontv.app.ui.theme.LumenPalette, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.clickable(
-            indication = null,
-            interactionSource = remember { MutableInteractionSource() },
-            onClick = onClick,
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun SegmentTab(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (active) p.SurfaceRaised else Color.Transparent)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            ) { onClick() }
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            style = LumenTypography.titleMedium,
-            color = if (active) p.MoonGold else p.TextMuted,
+            style = LumenTypography.bodyMedium.copy(
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (active) p.TextPrimary else p.TextMuted,
         )
-        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun HistoryRow(
+    rec: PlayRecord,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val ratio = if (rec.durationMs > 0uL) {
+        (rec.positionMs.toFloat() / rec.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(p.Surface)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            ) { onClick() }
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(
-            Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
-                .background(if (active) p.MoonGold else Color.Transparent),
-        )
-    }
-}
-
-@Composable
-private fun FavoriteCard(f: Favorite, onClick: () -> Unit, onDelete: () -> Unit) {
-    val p = LocalPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.Surface)
-            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick)
-            .padding(12.dp),
-    ) {
-        Poster(f.poster)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).height(100.dp)) {
-            Text(f.title, style = LumenTypography.titleMedium, color = p.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Text("收藏于 ${formatTime(f.createdAt)}", style = LumenTypography.labelSmall, color = p.TextMuted)
-            Spacer(Modifier.weight(1f))
-            Text(f.sourceKey, style = LumenTypography.labelSmall, color = p.MoonGold)
-        }
-        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-            Icon(painterResource(R.drawable.ic_lumen_delete), contentDescription = "删除收藏", tint = p.Error, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
-private fun HistoryCard(r: PlayRecord, onClick: () -> Unit, onDelete: () -> Unit) {
-    val p = LocalPalette.current
-    val progress = if (r.durationMs > 0u) (r.positionMs.toDouble() / r.durationMs.toDouble()).coerceIn(0.0, 1.0).toFloat() else 0f
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.Surface)
-            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick)
-            .padding(12.dp),
-    ) {
-        Box {
-            Poster(r.poster)
-            if (progress > 0.01f) {
-                Box(
-                    Modifier.align(Alignment.BottomStart).height(3.dp)
-                        .fillMaxWidth().background(p.MoonGold.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .width(124.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(9.dp))
+                .background(p.SurfaceRaised),
+        ) {
+            if (!rec.poster.isNullOrBlank()) {
+                AsyncImage(
+                    model = rec.poster,
+                    contentDescription = rec.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.25f)),
+            ) {
                 Box(
-                    Modifier.align(Alignment.BottomStart).height(3.dp)
-                        .fillMaxWidth(progress).background(p.MoonGold),
+                    modifier = Modifier
+                        .fillMaxWidth(ratio)
+                        .height(3.dp)
+                        .background(p.MoonGold),
                 )
             }
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).height(100.dp)) {
-            Text(r.title, style = LumenTypography.titleMedium, color = p.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Text("看到 ${r.episodeLabel}", style = LumenTypography.labelMedium, color = p.TextSecondary)
-            Text(formatTime(r.updatedAt), style = LumenTypography.labelSmall, color = p.TextMuted)
-            Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                rec.title,
+                style = LumenTypography.titleSmall,
+                color = p.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                rec.episodeLabel.ifEmpty { "上次看到" },
+                style = LumenTypography.bodyMedium,
+                color = p.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "已看 ${(ratio * 100).toInt()}%",
+                style = LumenTypography.labelSmall,
+                color = p.MoonGold,
+            )
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-            Icon(painterResource(R.drawable.ic_lumen_delete), contentDescription = "删除记录", tint = p.Error, modifier = Modifier.size(18.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .clickable { onDelete() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_lumen_delete),
+                contentDescription = "删除记录",
+                tint = p.TextMuted,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
-}
-
-@Composable
-private fun Poster(url: String?) {
-    val p = LocalPalette.current
-    Box(
-        Modifier.width(64.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
-            .background(Brush.linearGradient(listOf(p.SurfaceRaised, p.Night))),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!url.isNullOrBlank()) {
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else {
-            Text("影", style = LumenTypography.titleLarge, color = p.MoonGold.copy(alpha = 0.5f))
-        }
-    }
-}
-
-private fun formatTime(seconds: Long): String {
-    val s = if (seconds > 1_000_000_000L) seconds else seconds * 1000
-    return SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(s))
 }

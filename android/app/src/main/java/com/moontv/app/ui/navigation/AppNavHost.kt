@@ -1,9 +1,10 @@
 package com.moontv.app.ui.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,13 +21,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,17 +53,12 @@ object Routes {
     const val SEARCH = "search"
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
-    const val HISTORY = "history"
     const val DOWNLOAD = "download"
     const val DETAIL = "detail"
     const val PLAYER = "player"
 }
 
-private data class TabItem(
-    val route: String,
-    val label: String,
-    val icon: Int,
-)
+private data class TabItem(val route: String, val label: String, val icon: Int)
 
 private val tabs = listOf(
     TabItem(Routes.HOME, "首页", R.drawable.ic_lumen_home),
@@ -74,13 +68,18 @@ private val tabs = listOf(
     TabItem(Routes.SETTINGS, "设置", R.drawable.ic_lumen_settings),
 )
 
-private val mainRoutes = setOf(Routes.HOME, Routes.CATEGORY, Routes.SEARCH, Routes.LIBRARY, Routes.SETTINGS)
+private val mainRoutes = setOf(
+    Routes.HOME, Routes.CATEGORY, Routes.SEARCH, Routes.LIBRARY, Routes.SETTINGS,
+)
 
 @Composable
 fun AppNavHost() {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: Routes.HOME
+    // destination.route 对带参路由是 "category?cat={cat}"，先截掉问号后再判断，
+    // 否则进入分类页时底部导航会整体消失。
+    val rawRoute = navBackStackEntry?.destination?.route ?: Routes.HOME
+    val currentRoute = rawRoute.substringBefore("?")
     val showBottomBar = currentRoute in mainRoutes
     val p = LocalPalette.current
 
@@ -91,9 +90,11 @@ fun AppNavHost() {
                 LumenBottomBar(
                     currentRoute = currentRoute,
                     onSelect = { route ->
-                        navController.navigate(route) {
-                            popUpTo(Routes.HOME) { inclusive = false }
-                            launchSingleTop = true
+                        if (route != currentRoute) {
+                            navController.navigate(route) {
+                                popUpTo(Routes.HOME) { inclusive = false }
+                                launchSingleTop = true
+                            }
                         }
                     },
                 )
@@ -107,11 +108,17 @@ fun AppNavHost() {
                         onOpenDetail = { sourceKey, id ->
                             navController.navigate("${Routes.DETAIL}/$sourceKey/$id")
                         },
-                        onOpenCategory = { cat ->
-                            navController.navigate("${Routes.CATEGORY}?cat=$cat")
+                        onOpenSearch = { q ->
+                            val target = if (q.isBlank()) {
+                                Routes.SEARCH
+                            } else {
+                                "${Routes.SEARCH}?q=${Uri.encode(q)}"
+                            }
+                            navController.navigate(target) { launchSingleTop = true }
                         },
                     )
                 }
+
                 composable(
                     "${Routes.CATEGORY}?cat={cat}",
                     arguments = listOf(navArgument("cat") { defaultValue = "" }),
@@ -123,14 +130,19 @@ fun AppNavHost() {
                         },
                     )
                 }
-                composable(Routes.SEARCH) {
+
+                composable(
+                    "${Routes.SEARCH}?q={q}",
+                    arguments = listOf(navArgument("q") { defaultValue = "" }),
+                ) { entry ->
                     SearchRoute(
+                        initialQuery = entry.arguments?.getString("q").orEmpty(),
                         onOpenDetail = { sourceKey, id ->
                             navController.navigate("${Routes.DETAIL}/$sourceKey/$id")
                         },
-                        onOpenDownloads = { navController.navigate(Routes.DOWNLOAD) },
                     )
                 }
+
                 composable(Routes.LIBRARY) {
                     LibraryRoute(
                         onOpenDetail = { sourceKey, id ->
@@ -138,8 +150,15 @@ fun AppNavHost() {
                         },
                     )
                 }
-                composable(Routes.SETTINGS) { SettingsRoute() }
-                composable(Routes.DOWNLOAD) { DownloadRoute() }
+
+                composable(Routes.SETTINGS) {
+                    SettingsRoute(onOpenDownloads = { navController.navigate(Routes.DOWNLOAD) })
+                }
+
+                composable(Routes.DOWNLOAD) {
+                    DownloadRoute(onBack = { navController.popBackStack() })
+                }
+
                 composable(
                     "${Routes.DETAIL}/{sourceKey}/{mediaId}",
                     arguments = listOf(
@@ -158,6 +177,7 @@ fun AppNavHost() {
                         onBack = { navController.popBackStack() },
                     )
                 }
+
                 composable(
                     "${Routes.PLAYER}/{sourceKey}/{mediaId}/{lineIndex}/{episodeIndex}",
                     arguments = listOf(
@@ -168,19 +188,17 @@ fun AppNavHost() {
                     ),
                 ) { entry ->
                     val args = entry.arguments!!
-                    val sk = args.getString("sourceKey").orEmpty()
-                    val mid = args.getString("mediaId").orEmpty()
-                    val li = args.getInt("lineIndex")
-                    val ei = args.getInt("episodeIndex")
                     PlayerRoute(
-                        sourceKey = sk,
-                        mediaId = mid,
-                        lineIndex = li,
-                        episodeIndex = ei,
+                        sourceKey = args.getString("sourceKey").orEmpty(),
+                        mediaId = args.getString("mediaId").orEmpty(),
+                        lineIndex = args.getInt("lineIndex"),
+                        episodeIndex = args.getInt("episodeIndex"),
                         onBack = { navController.popBackStack() },
                         onSwitchEpisode = { newLine, newEp ->
                             navController.popBackStack()
-                            navController.navigate("${Routes.PLAYER}/$sk/$mid/$newLine/$newEp")
+                            navController.navigate(
+                                "${Routes.PLAYER}/${args.getString("sourceKey")}/${args.getString("mediaId")}/$newLine/$newEp",
+                            )
                         },
                     )
                 }
@@ -195,18 +213,13 @@ private fun LumenBottomBar(
     onSelect: (String) -> Unit,
 ) {
     val p = LocalPalette.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(p.Surface)
-            .border(1.dp, p.Border.copy(alpha = 0.5f), androidx.compose.ui.graphics.RectangleShape),
-    ) {
+    Box(modifier = Modifier.fillMaxWidth().background(p.Surface).navigationBarsPadding()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEach { tab ->
-                val active = currentRoute == tab.route || (tab.route == Routes.CATEGORY && currentRoute.startsWith(Routes.CATEGORY))
+                val active = currentRoute == tab.route
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -218,24 +231,25 @@ private fun LumenBottomBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) p.MoonGold.copy(alpha = 0.15f) else Color.Transparent),
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(if (active) p.MoonGold.copy(alpha = 0.13f) else androidx.compose.ui.graphics.Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(tab.icon),
                             contentDescription = tab.label,
                             tint = if (active) p.MoonGold else p.TextMuted,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         tab.label,
                         style = LumenTypography.labelSmall.copy(
                             fontSize = 10.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            letterSpacing = 0.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         ),
                         color = if (active) p.MoonGold else p.TextMuted,
                     )

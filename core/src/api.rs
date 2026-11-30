@@ -4,19 +4,31 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use reqwest::Url;
 
+use crate::douban;
 use crate::download::DownloadManager;
 use crate::model::{
-    ApiSite, Favorite, HeaderPair, MediaDetail, PlayRecord, PlaybackInfo, SearchOutcome,
+    ApiSite, CacheStat, Category, DoubanRow, Favorite, HeaderPair, MediaDetail, PlayRecord,
+    PlaybackInfo, SearchOutcome,
 };
 use crate::search::SearchEngine;
 use crate::source::SourceRegistry;
 use crate::storage::Storage;
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36";
+
+/// 发现页缓存 10 分钟：既避免每次进分类都打源站，也不至于内容太旧
+const CACHE_TTL_DISCOVER: i64 = 10 * 60;
+/// 分类表几乎不变，缓存一天
+const CACHE_TTL_CATEGORIES: i64 = 24 * 60 * 60;
+/// 豆瓣缓存时长的默认值（分钟），用户可在设置里改
+const DEFAULT_CACHE_MINUTES: i64 = 60;
+/// 每个豆瓣榜取的条数
+const DOUBAN_COUNT: u32 = 18;
 
 /// 内置真实源（来自原 MoonTV 项目的 config.json）。
 /// 首次启动时自动写入数据库，保证 App 装好即可搜索，无需用户手动导入配置。
@@ -104,13 +116,117 @@ impl MoonTV {
     }
 
     /// 发现页：按分类分页拉取并聚合（category 为空表示全部最新）
+    ///
+    /// 第一页命中本地缓存直接返回，避免同一个分类反复打源站。
     pub async fn discover(&self, category: &str, page: u32) -> SearchOutcome {
-        self.search.discover(category, page).await
+        let page = page.max(1);
+        let cache_key = format!("discover:{}:{}", category.trim(), page);
+
+        if page == 1 {
+            if let Ok(Some(payload)) = self.storage.cache_get(&cache_key, CACHE_TTL_DISCOVER) {
+                if let Ok(cached) = serde_json::from_str::<SearchOutcome>(&payload) {
+                    if !cached.items.is_empty() {
+                        return cached;
+                    }
+                }
+            }
+        }
+
+        let outcome = self.search.discover(category, page).await;
+        // 只缓存有内容的结果，空结果下次仍会重试
+        if page == 1 && !outcome.items.is_empty() {
+            if let Ok(json) = serde_json::to_string(&outcome) {
+                let _ = self.storage.cache_put(&cache_key, &json);
+            }
+        }
+        outcome
     }
 
-    /// 分类列表
-    pub async fn categories(&self) -> Result<Vec<crate::model::Category>> {
-        self.search.categories().await
+    /// 分类列表（缓存一天）
+    pub async fn categories(&self) -> Result<Vec<Category>> {
+        let cache_key = "categories:v1";
+        if let Ok(Some(payload)) = self.storage.cache_get(cache_key, CACHE_TTL_CATEGORIES) {
+            if let Ok(cats) = serde_json::from_str::<Vec<Category>>(&payload) {
+                if !cats.is_empty() {
+                    return Ok(cats);
+                }
+            }
+        }
+        let cats = self.search.categories().await?;
+        if !cats.is_empty() {
+            if let Ok(json) = serde_json::to_string(&cats) {
+                let _ = self.storage.cache_put(cache_key, &json);
+            }
+        }
+        Ok(cats)
+    }
+
+    // ---------- 豆瓣首页 ----------
+
+    /// 缓存时长（分钟），来自设置，默认 60
+    pub fn cache_ttl_minutes(&self) -> i64 {
+        self.storage
+            .get_setting("category_cache_minutes")
+            .ok()
+            .flatten()
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(DEFAULT_CACHE_MINUTES)
+    }
+
+    /// 首页豆瓣榜单。force=true 时跳过缓存强制刷新。
+    /// 抓取失败会退回过期缓存，保证首页不空。
+    pub async fn douban_home(&self, force: bool) -> Vec<DoubanRow> {
+        let cache_key = "douban:home:v1";
+        let ttl = self.cache_ttl_minutes() * 60;
+
+        if !force {
+            if let Ok(Some(payload)) = self.storage.cache_get(cache_key, ttl) {
+                if let Ok(rows) = serde_json::from_str::<Vec<DoubanRow>>(&payload) {
+                    if !rows.is_empty() {
+                        return rows;
+                    }
+                }
+            }
+        }
+
+        let rows = match reqwest::Client::builder()
+            .timeout(Duration::from_secs(14))
+            .build()
+        {
+            Ok(client) => douban::fetch_rows(&client, DOUBAN_COUNT, Duration::from_secs(12)).await,
+            Err(_) => Vec::new(),
+        };
+
+        if !rows.is_empty() {
+            if let Ok(json) = serde_json::to_string(&rows) {
+                let _ = self.storage.cache_put(cache_key, &json);
+            }
+            rows
+        } else {
+            // 豆瓣限流或断网：拿过期缓存兜底
+            self.storage
+                .cache_get(cache_key, 0)
+                .ok()
+                .flatten()
+                .and_then(|p| serde_json::from_str::<Vec<DoubanRow>>(&p).ok())
+                .unwrap_or_default()
+        }
+    }
+
+    // ---------- 缓存管理 ----------
+
+    pub fn cache_clear(&self) -> Result<()> {
+        self.storage.cache_clear()
+    }
+
+    pub fn cache_stat(&self) -> Result<CacheStat> {
+        let (entries, bytes) = self.storage.cache_stat()?;
+        Ok(CacheStat {
+            entries,
+            bytes,
+            ttl_minutes: self.cache_ttl_minutes() as u32,
+        })
     }
 
     pub async fn get_detail(&self, site_key: &str, id: &str) -> Result<MediaDetail> {

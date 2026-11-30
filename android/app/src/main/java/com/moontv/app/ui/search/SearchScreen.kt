@@ -1,33 +1,26 @@
 package com.moontv.app.ui.search
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -40,36 +33,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.moontv.app.R
 import com.moontv.app.core.AppContainer
+import com.moontv.app.core.SettingsRepository
+import com.moontv.app.ui.components.MediaListCard
 import com.moontv.app.ui.theme.EmptyProjection
-import com.moontv.app.ui.theme.Lumen
-import com.moontv.app.ui.theme.LumenMotion
 import com.moontv.app.ui.theme.LumenTypography
+import com.moontv.app.ui.theme.LocalPalette
 import com.moontv.app.ui.theme.MoonPhaseLoading
-import com.moontv.app.ui.theme.ShimmerBar
-import com.moontv.app.ui.theme.staggerDelayMs
 import com.moontv.core.MediaItem
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SearchUiState(
     val isLoading: Boolean = false,
@@ -78,316 +67,284 @@ data class SearchUiState(
     val searched: Boolean = false,
 )
 
-class SearchViewModel : ViewModel() {
+class SearchViewModel(initialQuery: String) : ViewModel() {
     private val client = AppContainer.client
-    var keyword by mutableStateOf("")
+
+    var keyword by mutableStateOf(initialQuery)
         private set
     val results = mutableStateListOf<MediaItem>()
+    var history by mutableStateOf(loadHistory())
+        private set
+
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
-    fun updateKeyword(value: String) { keyword = value }
+    init {
+        if (initialQuery.isNotBlank()) search()
+    }
+
+    fun updateKeyword(value: String) {
+        keyword = value
+    }
+
+    fun useKeyword(value: String) {
+        keyword = value
+        search()
+    }
 
     fun search() {
-        if (keyword.isBlank()) return
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return
         viewModelScope.launch {
             _uiState.value = SearchUiState(isLoading = true, searched = true)
-            // 让月相动画至少展示一瞬，避免快速闪过
-            val started = System.currentTimeMillis()
-            try {
-                val outcome = client.search(keyword)
-                val elapsed = System.currentTimeMillis() - started
-                if (elapsed < 450) delay(450 - elapsed)
-                results.clear()
-                results.addAll(outcome.items)
-                val ok = outcome.sources.count { it.success }
-                _uiState.value = SearchUiState(
-                    summary = "${outcome.items.size} 部作品 · $ok/${outcome.sources.size} 源在线 · ${outcome.elapsedMs}ms",
-                )
-            } catch (e: Exception) {
-                _uiState.value = SearchUiState(error = e.message ?: "搜索失败", searched = true)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SearchRoute(
-    onOpenDetail: (String, String) -> Unit,
-    onOpenDownloads: () -> Unit,
-) {
-    val vm: SearchViewModel = viewModel()
-    val state by vm.uiState.collectAsStateWithLifecycle()
-
-    Scaffold(
-        containerColor = Lumen.Night,
-        topBar = { LumenTopBar(onOpenDownloads) },
-    ) { padding ->
-        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
-            // 顶部环境光晕
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(280.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Lumen.MoonGold.copy(alpha = 0.07f), Color.Transparent),
-                        ),
-                    ),
-            )
-            Column(modifier = Modifier.fillMaxSize()) {
-                SearchHeader(
-                    keyword = vm.keyword,
-                    onKeywordChange = { vm.updateKeyword(it) },
-                    onSearch = { vm.search() },
-                    enabled = !state.isLoading,
-                )
-
-                when {
-                    state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        MoonPhaseLoading()
-                    }
-                    state.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(state.error!!, color = Lumen.Error, style = LumenTypography.bodyMedium)
-                    }
-                    else -> ResultsList(vm, state, onOpenDetail)
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    client.search(kw)
+                } catch (e: Exception) {
+                    null
                 }
             }
+            if (outcome == null) {
+                _uiState.value = SearchUiState(error = "搜索失败，请检查网络", searched = true)
+                return@launch
+            }
+            remember(kw)
+            results.clear()
+            results.addAll(outcome.items)
+            val ok = outcome.sources.count { it.success }
+            _uiState.value = SearchUiState(
+                summary = if (outcome.items.isEmpty()) {
+                    "没有找到「$kw」"
+                } else {
+                    "${outcome.items.size} 部作品 · $ok/${outcome.sources.size} 源在线 · ${outcome.elapsedMs}ms"
+                },
+            )
+        }
+    }
+
+    fun clearHistory() {
+        SettingsRepository.putString(KEY_HISTORY, "")
+        history = emptyList()
+    }
+
+    private fun remember(word: String) {
+        val next = (listOf(word) + history.filter { it != word }).take(12)
+        SettingsRepository.putString(KEY_HISTORY, next.joinToString(SEP))
+        // 在 IO 线程里更新 Compose 状态不安全，这里只更新不可变副本，主线程会重组
+        history = next
+    }
+
+    companion object {
+        private const val KEY_HISTORY = "search_history"
+        private const val SEP = "\u0001"
+
+        private fun loadHistory(): List<String> {
+            val raw = SettingsRepository.getString(KEY_HISTORY, "")
+            if (raw.isEmpty()) return emptyList()
+            return raw.split(SEP).filter { it.isNotBlank() }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LumenTopBar(onOpenDownloads: () -> Unit) {
-    androidx.compose.material3.TopAppBar(
-        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-            containerColor = Color.Transparent,
-        ),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_lumen_moon_logo),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(24.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "LUMEN",
-                    style = LumenTypography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp,
-                    ),
-                    color = Lumen.MoonGold,
-                )
-            }
-        },
-        actions = {
-            IconButton(onClick = onOpenDownloads) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_lumen_download),
-                    contentDescription = "下载管理",
-                    tint = Lumen.MoonBlue,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+fun SearchRoute(
+    initialQuery: String = "",
+    onOpenDetail: (String, String) -> Unit,
+) {
+    val vm: SearchViewModel = viewModel(
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                SearchViewModel(initialQuery) as T
         },
     )
-}
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val p = LocalPalette.current
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SearchHeader(
-    keyword: String,
-    onKeywordChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    enabled: Boolean,
-) {
-    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+    Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
         Text(
-            "今夜，想看点什么？",
-            style = LumenTypography.headlineMedium,
-            color = Lumen.TextPrimary,
+            "搜索",
+            style = LumenTypography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = p.TextPrimary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp),
         )
-        Spacer(Modifier.height(4.dp))
         Text(
-            "MOONLIT CINEMA · 全网聚合搜索",
-            style = LumenTypography.labelSmall,
-            color = Lumen.TextMuted,
+            "全网聚合 · 多源同时检索",
+            style = LumenTypography.bodyMedium,
+            color = p.TextMuted,
+            modifier = Modifier.padding(start = 16.dp, top = 2.dp),
         )
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             TextField(
-                value = keyword,
-                onValueChange = onKeywordChange,
-                placeholder = { Text("输入片名，探索光影...", color = Lumen.TextMuted) },
+                value = vm.keyword,
+                onValueChange = { vm.updateKeyword(it) },
+                placeholder = { Text("输入片名", color = p.TextMuted, style = LumenTypography.bodyLarge) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
+                textStyle = LumenTypography.bodyLarge.copy(fontSize = 15.sp),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Lumen.Surface,
-                    unfocusedContainerColor = Lumen.Surface,
+                    focusedContainerColor = p.Surface,
+                    unfocusedContainerColor = p.Surface,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
-                    focusedTextColor = Lumen.TextPrimary,
-                    unfocusedTextColor = Lumen.TextPrimary,
-                    cursorColor = Lumen.MoonGold,
+                    focusedTextColor = p.TextPrimary,
+                    unfocusedTextColor = p.TextPrimary,
+                    cursorColor = p.MoonGold,
                 ),
                 leadingIcon = {
                     Icon(
                         painter = painterResource(R.drawable.ic_lumen_search),
                         contentDescription = null,
-                        tint = Lumen.MoonGold,
+                        tint = p.TextMuted,
                         modifier = Modifier.size(18.dp),
                     )
                 },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp),
+                modifier = Modifier.weight(1f).height(50.dp),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.linearGradient(listOf(Lumen.MoonGold, Lumen.Amber)),
-                    )
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(p.SurfaceRaised)
                     .clickable(
-                        enabled = enabled,
+                        enabled = !state.isLoading,
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
-                    ) { onSearch() },
+                    ) { vm.search() },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("→", style = LumenTypography.titleLarge, color = Lumen.Night)
+                Icon(
+                    painter = painterResource(R.drawable.ic_lumen_search),
+                    contentDescription = "搜索",
+                    tint = if (state.isLoading) p.TextMuted else p.MoonGold,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        ShimmerBar(progress = 1f)
+
+        Spacer(Modifier.height(8.dp))
+
+        when {
+            state.isLoading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    MoonPhaseLoading("正在搜索所有源...")
+                }
+            }
+
+            state.error != null -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(state.error ?: "", color = p.Error, style = LumenTypography.bodyMedium)
+                }
+            }
+
+            state.searched -> {
+                if (vm.results.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyProjection(
+                            title = "没找到这部片",
+                            subtitle = "换个关键词，或者少写几个字试试",
+                        )
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Text(
+                            state.summary,
+                            style = LumenTypography.labelSmall,
+                            color = p.TextMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(
+                                vm.results,
+                                key = { _, item -> item.sourceKey + "_" + item.id },
+                            ) { index, item ->
+                                MediaListCard(
+                                    item = item,
+                                    index = index,
+                                    onClick = { onOpenDetail(item.sourceKey, item.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                SearchIdle(vm.history, onPick = { vm.useKeyword(it) }, onClear = { vm.clearHistory() })
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ResultsList(
-    vm: SearchViewModel,
-    state: SearchUiState,
-    onOpenDetail: (String, String) -> Unit,
+private fun SearchIdle(
+    history: List<String>,
+    onPick: (String) -> Unit,
+    onClear: () -> Unit,
 ) {
-    if (state.summary.isEmpty() && vm.results.isEmpty()) {
+    val p = LocalPalette.current
+    if (history.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyProjection(
-                title = "放映厅尚未开灯",
-                subtitle = "搜索一部作品，让月光为你放映",
+                title = "想看什么，搜一下",
+                subtitle = "支持电影、剧集、综艺、动漫，多个片源同时找",
             )
         }
         return
     }
-    Column(modifier = Modifier.fillMaxSize()) {
-        Text(
-            state.summary,
-            style = LumenTypography.labelMedium,
-            color = Lumen.TextSecondary,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-        )
-        LazyColumn(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            itemsIndexed(vm.results, key = { _, item -> "${item.sourceKey}_${item.id}" }) { index, item ->
-                AnimatedVisibility(
-                    visible = true,
-                    enter = fadeIn(tween(LumenMotion.REVEAL_DURATION)) +
-                        slideInVertically(
-                            initialOffsetY = { it / 3 },
-                            animationSpec = tween(
-                                LumenMotion.REVEAL_DURATION,
-                                delayMillis = staggerDelayMs(index),
-                            ),
-                        ),
-                ) {
-                    MediaCard(item, onClick = { onOpenDetail(item.sourceKey, item.id) })
-                }
-            }
-            item { Spacer(Modifier.height(80.dp)) }
-        }
-    }
-}
 
-@Composable
-private fun MediaCard(item: MediaItem, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Lumen.Surface)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        listOf(Lumen.Border.copy(alpha = 0.6f), Color.Transparent),
-                    ),
-                    size = androidx.compose.ui.geometry.Size(1.dp.toPx(), size.height),
-                )
-            }
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick,
-            )
-            .padding(12.dp),
-    ) {
-        // 海报框：无图时用自绘月相占位
-        Box(
-            modifier = Modifier
-                .width(72.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(Lumen.SurfaceRaised, Lumen.Night),
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            AsyncImage(
-                model = item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+            Text(
+                "最近搜索",
+                style = LumenTypography.titleMedium,
+                color = p.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "清空",
+                style = LumenTypography.bodyMedium,
+                color = p.TextMuted,
+                modifier = Modifier.clickable { onClear() },
             )
         }
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f).height(108.dp)) {
-            Text(
-                item.title,
-                style = LumenTypography.titleMedium,
-                color = Lumen.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                listOfNotNull(item.year, item.category, item.remarks).joinToString(" · "),
-                style = LumenTypography.bodyMedium,
-                color = Lumen.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            history.forEach { word ->
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Lumen.MoonGold),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    item.sourceName + if (item.alsoOn.isNotEmpty()) "  +${item.alsoOn.size}源" else "",
-                    style = LumenTypography.labelSmall,
-                    color = Lumen.MoonGold,
-                )
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(p.Surface)
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                        ) { onPick(word) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        word,
+                        style = LumenTypography.bodyMedium,
+                        color = p.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

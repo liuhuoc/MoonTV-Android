@@ -1,7 +1,6 @@
 package com.moontv.app.ui.category
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -32,7 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -45,64 +46,98 @@ import com.moontv.app.ui.theme.LocalPalette
 import com.moontv.app.ui.theme.MoonPhaseLoading
 import com.moontv.core.Category
 import com.moontv.core.MediaItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 
 class CategoryViewModel(initialCategory: String) : ViewModel() {
     private val client = AppContainer.client
+
     var categories by mutableStateOf<List<Category>>(emptyList())
         private set
     var selected by mutableStateOf(initialCategory)
         private set
     var loading by mutableStateOf(false)
         private set
-    var page by mutableStateOf(1)
+    var loadingMore by mutableStateOf(false)
         private set
     var hasMore by mutableStateOf(true)
+        private set
+    var page by mutableStateOf(1)
+        private set
+    var error by mutableStateOf<String?>(null)
         private set
     val items = mutableStateListOf<MediaItem>()
 
     init {
+        bootstrap()
+    }
+
+    private fun bootstrap() {
         viewModelScope.launch {
-            categories = withContext(Dispatchers.IO) {
+            loading = true
+            val cats = withContext(Dispatchers.IO) {
                 try { client.categories() } catch (_: Exception) { emptyList() }
+            }
+            categories = cats
+            if (selected.isBlank()) {
+                selected = cats.firstOrNull()?.name.orEmpty()
             }
             load(reset = true)
         }
     }
 
-    fun select(category: String) {
-        if (selected == category) return
-        selected = category
+    fun select(name: String) {
+        if (name == selected) return
+        selected = name
         load(reset = true)
     }
 
     fun loadMore() {
-        if (!loading && hasMore) load(reset = false)
+        if (loading || loadingMore || !hasMore) return
+        load(reset = false)
+    }
+
+    fun retry() {
+        if (categories.isEmpty()) bootstrap() else load(reset = true)
     }
 
     private fun load(reset: Boolean) {
         viewModelScope.launch {
-            if (loading) return@launch
-            loading = true
+            if (reset) loading = true else loadingMore = true
+            error = null
             val target = if (reset) 1 else page + 1
+
             val result = withContext(Dispatchers.IO) {
-                try { client.discover(selected, target.toULong()).items } catch (_: Exception) { emptyList() }
+                try {
+                    client.discover(selected, target.toULong()).items
+                } catch (e: Exception) {
+                    emptyList()
+                }
             }
+
             if (reset) {
                 items.clear()
                 page = 1
             } else {
                 page = target
             }
-            // 简单按 id 去重追加
-            val existing = items.map { "${it.sourceKey}_${it.id}" }.toSet()
+
+            val seen = items.map { it.sourceKey + "_" + it.id }.toHashSet()
+            var added = 0
             result.forEach { item ->
-                if ("${item.sourceKey}_${item.id}" !in existing) items.add(item)
+                val key = item.sourceKey + "_" + item.id
+                if (seen.add(key)) {
+                    items.add(item)
+                    added++
+                }
             }
             hasMore = result.size >= 20
+            if (result.isEmpty() && reset) {
+                error = "这个分类暂时没有内容"
+            }
             loading = false
+            loadingMore = false
         }
     }
 }
@@ -122,72 +157,117 @@ fun CategoryRoute(
     val p = LocalPalette.current
 
     Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
-        // 分类 chips
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "分类",
+                style = LumenTypography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = p.TextPrimary,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "按类型挑片",
+                style = LumenTypography.bodyMedium,
+                color = p.TextMuted,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
         if (vm.categories.isNotEmpty()) {
             LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(vm.categories.size) { idx ->
-                    val cat = vm.categories[idx]
+                items(vm.categories, key = { it.id + it.name }) { cat ->
                     val active = cat.name == vm.selected
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(9.dp))
                             .background(if (active) p.MoonGold else p.Surface)
-                            .border(1.dp, if (active) p.MoonGold else p.Border, RoundedCornerShape(20.dp))
                             .clickable(
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() },
                             ) { vm.select(cat.name) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             cat.name,
-                            style = LumenTypography.labelMedium,
-                            color = if (active) p.Night else p.TextPrimary,
+                            style = LumenTypography.bodyMedium.copy(
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 13.sp,
+                            ),
+                            color = if (active) p.Night else p.TextSecondary,
                         )
                     }
                 }
             }
-        } else {
-            Spacer(Modifier.height(52.dp))
+            Spacer(Modifier.height(14.dp))
         }
-
-        Text(
-            "${vm.selected.ifEmpty { "全部" }} · 第 ${vm.page} 页",
-            style = LumenTypography.labelSmall,
-            color = p.TextMuted,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
 
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                vm.loading && vm.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    MoonPhaseLoading("正在整理片单...")
+                vm.loading && vm.items.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        MoonPhaseLoading("正在翻找片库...")
+                    }
                 }
-                vm.items.isEmpty() && !vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    EmptyProjection(title = "这一页还没有片子", subtitle = "换个分类看看，或下拉重试")
-                }
-                else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        itemsIndexed(vm.items) { index, item ->
-                            MediaPosterCard(item = item, onClick = { onOpenDetail(item.sourceKey, item.id) })
-                            LaunchedEffect(index) {
-                                if (index == vm.items.size - 3) vm.loadMore()
+
+                vm.items.isEmpty() && !vm.loading -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            EmptyProjection(
+                                title = "这一栏是空的",
+                                subtitle = vm.error ?: "换个分类试试",
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(p.SurfaceRaised)
+                                    .clickable { vm.retry() }
+                                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                            ) {
+                                Text("重试", style = LumenTypography.bodyMedium, color = p.MoonGold)
                             }
                         }
                     }
-                    if (vm.loading) {
-                        Box(Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
+                }
+
+                else -> {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(
+                            items = vm.items,
+                            key = { _, item -> item.sourceKey + "_" + item.id },
+                        ) { index, item ->
+                            MediaPosterCard(
+                                item = item,
+                                width = null,
+                                onClick = { onOpenDetail(item.sourceKey, item.id) },
+                            )
+                            if (index >= vm.items.size - 5) {
+                                LaunchedEffect(vm.items.size) { vm.loadMore() }
+                            }
+                        }
+                    }
+
+                    if (vm.loadingMore) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 18.dp),
+                        ) {
                             MoonPhaseLoading("加载更多...")
                         }
                     }

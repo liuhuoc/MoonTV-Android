@@ -3,19 +3,19 @@ package com.moontv.app.core
 import androidx.compose.runtime.mutableStateOf
 
 /**
- * 全局主题状态。MainActivity 观察 isDark 重组 MoonTVTheme；
- * 设置页切换时调用 set()，并持久化到 Core settings。
+ * 全局主题状态，支持「跟随系统 / 浅色 / 深色」三态。
+ * MainActivity 观察 mode 决定实际明暗；设置页切换时写入并持久化。
  */
 object ThemeState {
-    private val _isDark = mutableStateOf(SettingsRepository.themeDark)
-    val isDark get() = _isDark.value
+    private val _mode = mutableStateOf(SettingsRepository.themeMode)
+    val mode: String get() = _mode.value
 
-    fun set(value: Boolean) {
-        _isDark.value = value
-        SettingsRepository.themeDark = value
+    fun set(mode: String) {
+        _mode.value = mode
+        SettingsRepository.themeMode = mode
     }
 
     fun refresh() {
-        _isDark.value = SettingsRepository.themeDark
+        _mode.value = SettingsRepository.themeMode
     }
 }

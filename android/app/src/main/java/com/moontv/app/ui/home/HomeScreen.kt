@@ -1,6 +1,5 @@
 package com.moontv.app.ui.home
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,9 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,72 +30,64 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import coil.compose.AsyncImage
+import com.moontv.app.R
 import com.moontv.app.core.AppContainer
-import com.moontv.app.ui.components.MediaPosterCard
+import com.moontv.app.ui.components.ContinueCard
+import com.moontv.app.ui.components.DoubanPosterCard
+import com.moontv.app.ui.theme.EmptyProjection
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
 import com.moontv.app.ui.theme.MoonPhaseLoading
-import com.moontv.core.Category
-import com.moontv.core.MediaItem
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import com.moontv.core.DoubanRow
+import com.moontv.core.PlayRecord
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-
-data class HomeRow(val title: String, val subtitle: String, val items: List<MediaItem>)
 
 class HomeViewModel : ViewModel() {
     private val client = AppContainer.client
+
     var loading by mutableStateOf(true)
         private set
-    var featured by mutableStateOf<List<MediaItem>>(emptyList())
+    var refreshing by mutableStateOf(false)
         private set
-    var rows by mutableStateOf<List<HomeRow>>(emptyList())
+    var rows by mutableStateOf<List<DoubanRow>>(emptyList())
         private set
-    var categories by mutableStateOf<List<Category>>(emptyList())
+    var continues by mutableStateOf<List<PlayRecord>>(emptyList())
+        private set
+    var error by mutableStateOf<String?>(null)
         private set
 
-    init { load() }
+    init {
+        load(force = false)
+    }
 
-    fun load() {
+    fun load(force: Boolean) {
         viewModelScope.launch {
-            loading = true
-            withContext(Dispatchers.IO) {
-                // 分类列表
-                val cats = try { client.categories() } catch (_: Exception) { emptyList() }
-                categories = cats
+            if (force) refreshing = true else loading = true
+            error = null
 
-                // 焦点图 + 若干分类行并发拉取
-                val tasks = mutableListOf<kotlinx.coroutines.Deferred<Pair<String, List<MediaItem>>>>()
-                tasks.add(async {
-                    val r = try { client.discover("", 1uL).items } catch (_: Exception) { emptyList() }
-                    "全部" to r
-                })
-                // 取前 4 个分类作为推荐行
-                cats.take(4).forEach { cat ->
-                    tasks.add(async {
-                        val r = try { client.discover(cat.name, 1uL).items } catch (_: Exception) { emptyList() }
-                        cat.name to r
-                    })
-                }
-                val results = tasks.awaitAll()
+            // 本地记录先出，保证首页第一屏立刻有内容
+            continues = withContext(Dispatchers.IO) {
+                try { client.listPlayRecords(20uL) } catch (_: Exception) { emptyList() }
+            }
 
-                featured = results.firstOrNull { it.first == "全部" }?.second?.take(8) ?: emptyList()
-                val built = results.filter { it.first != "全部" && it.second.isNotEmpty() }
-                    .map { HomeRow(it.first, "热门${it.first} · 为你精选", it.second.take(14)) }
-                rows = built
+            val data = withContext(Dispatchers.IO) {
+                try { client.doubanHome(force) } catch (_: Exception) { emptyList() }
+            }
+            rows = data
+            if (data.isEmpty()) {
+                error = "推荐加载失败，可能被豆瓣限流了，稍后再试"
             }
             loading = false
+            refreshing = false
         }
     }
 }
@@ -104,186 +95,195 @@ class HomeViewModel : ViewModel() {
 @Composable
 fun HomeRoute(
     onOpenDetail: (String, String) -> Unit,
-    onOpenCategory: (String) -> Unit,
+    onOpenSearch: (String) -> Unit,
 ) {
     val vm: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val p = LocalPalette.current
 
     Box(modifier = Modifier.fillMaxSize().background(p.Night)) {
-        if (vm.loading && vm.rows.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                MoonPhaseLoading("正在铺设光影长廊...")
-            }
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                item {
-                    HomeHeader(categories = vm.categories, onOpenCategory = onOpenCategory)
+        when {
+            vm.loading && vm.rows.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    MoonPhaseLoading("正在挑选今晚的片子...")
                 }
-                if (vm.featured.isNotEmpty()) {
-                    item {
-                        FeaturedCarousel(items = vm.featured, onOpenDetail = onOpenDetail)
+            }
+
+            vm.rows.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyProjection(
+                            title = "推荐暂时没取到",
+                            subtitle = vm.error ?: "检查一下网络，或稍后重试",
+                        )
                         Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.SurfaceRaised)
+                                .clickable { vm.load(force = true) }
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
+                            Text("重新加载", style = LumenTypography.bodyMedium, color = p.MoonGold)
+                        }
                     }
                 }
-                vm.rows.forEach { row ->
+            }
+
+            else -> {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
                     item {
-                        RowSection(row = row, onOpenDetail = onOpenDetail, onMore = { onOpenCategory(row.title) })
-                        Spacer(Modifier.height(10.dp))
+                        HomeTopBar(
+                            refreshing = vm.refreshing,
+                            onRefresh = { vm.load(force = true) },
+                            onOpenSearch = onOpenSearch,
+                        )
                     }
+
+                    if (vm.continues.isNotEmpty()) {
+                        item {
+                            SectionTitle("继续观看")
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                            ) {
+                                items(vm.continues, key = { it.sourceKey + it.mediaId }) { rec ->
+                                    val ratio = if (rec.durationMs > 0uL) {
+                                        rec.positionMs.toFloat() / rec.durationMs.toFloat()
+                                    } else 0f
+                                    ContinueCard(
+                                        title = rec.title,
+                                        poster = rec.poster,
+                                        episodeLabel = rec.episodeLabel.ifEmpty { "上次看到" },
+                                        progress = ratio,
+                                        onClick = { onOpenDetail(rec.sourceKey, rec.mediaId) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(18.dp))
+                        }
+                    }
+
+                    items(vm.rows, key = { it.key }) { row ->
+                        Column {
+                            SectionTitle(row.title)
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                            ) {
+                                items(row.items, key = { row.key + it.id }) { item ->
+                                    DoubanPosterCard(
+                                        item = item,
+                                        width = 108.dp,
+                                        onClick = { onOpenSearch(item.title) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(20.dp))
+                        }
+                    }
+
+                    item { Spacer(Modifier.height(24.dp)) }
                 }
-                item { Spacer(Modifier.height(80.dp)) }
             }
         }
     }
 }
 
 @Composable
-private fun HomeHeader(categories: List<Category>, onOpenCategory: (String) -> Unit) {
+private fun HomeTopBar(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onOpenSearch: (String) -> Unit,
+) {
     val p = LocalPalette.current
-    Column(modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp)) {
-        Text(
-            "LUMEN 流光影院",
-            style = LumenTypography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp),
-            color = p.MoonGold,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text("今夜的光影，为你而放", style = LumenTypography.bodyMedium, color = p.TextSecondary)
+    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "流光",
+                        style = LumenTypography.headlineMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.ExtraBold),
+                        color = p.TextPrimary,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "影院",
+                        style = LumenTypography.titleMedium,
+                        color = p.MoonGold,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                }
+                Text("今晚看点什么", style = LumenTypography.bodyMedium, color = p.TextMuted)
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_lumen_refresh),
+                contentDescription = "刷新推荐",
+                tint = if (refreshing) p.MoonGold else p.TextSecondary,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(p.SurfaceRaised)
+                    .clickable(enabled = !refreshing) { onRefresh() }
+                    .padding(9.dp),
+            )
+        }
+
         Spacer(Modifier.height(16.dp))
-        if (categories.isNotEmpty()) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(end = 20.dp),
-            ) { items(categories) { cat ->
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(p.Surface)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                        ) { onOpenCategory(cat.name) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(cat.name, style = LumenTypography.labelMedium, color = p.TextPrimary)
-                }
-            } }
-            Spacer(Modifier.height(18.dp))
-        }
-    }
-}
 
-@Composable
-private fun FeaturedCarousel(items: List<MediaItem>, onOpenDetail: (String, String) -> Unit) {
-    if (items.isEmpty()) return
-    val p = LocalPalette.current
-    var page by remember { mutableStateOf(0) }
-    val count = items.size.coerceAtMost(6)
-    val item = items[page % count]
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(5000)
-            page = (page + 1) % count
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(220.dp)
-            .padding(horizontal = 20.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-            ) { onOpenDetail(item.sourceKey, item.id) },
-    ) {
-        AsyncImage(
-            model = item.poster,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(
-            modifier = Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, p.Night.copy(alpha = 0.55f), p.Night),
-                ),
-            ),
-        )
-        Column(modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-            Box(
-                Modifier.clip(RoundedCornerShape(6.dp)).background(p.MoonGold)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text("焦点放映", style = LumenTypography.labelSmall, color = p.Night)
-            }
-            Spacer(Modifier.height(8.dp))
+        // 搜索入口：点击进入搜索页
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(p.Surface)
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) { onOpenSearch("") }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_lumen_search),
+                contentDescription = null,
+                tint = p.TextMuted,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
-                item.title,
-                style = LumenTypography.headlineMedium,
-                color = Color.White,
+                "搜索电影、剧集、演员",
+                style = LumenTypography.bodyMedium,
+                color = p.TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                listOfNotNull(item.year, item.category, item.remarks).joinToString(" · "),
-                style = LumenTypography.labelSmall,
-                color = Color.White.copy(alpha = 0.8f),
-            )
         }
-        // 分页指示器
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            repeat(count) { idx ->
-                val width by animateDpAsState(if (idx == page % count) 16.dp else 5.dp)
-                Box(
-                    Modifier.width(width).height(5.dp).clip(RoundedCornerShape(50))
-                        .background(if (idx == page % count) p.MoonGold else Color.White.copy(alpha = 0.4f)),
-                )
-            }
-        }
+        Spacer(Modifier.height(18.dp))
     }
 }
 
 @Composable
-private fun RowSection(
-    row: HomeRow,
-    onOpenDetail: (String, String) -> Unit,
-    onMore: () -> Unit,
-) {
+private fun SectionTitle(title: String) {
     val p = LocalPalette.current
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(4.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(p.MoonGold))
-            Spacer(Modifier.width(8.dp))
-            Text(row.title, style = LumenTypography.titleMedium, color = p.TextPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text(row.subtitle, style = LumenTypography.labelSmall, color = p.TextMuted,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "更多 ›",
-                style = LumenTypography.labelMedium,
-                color = p.MoonGold,
-                modifier = Modifier.clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                ) { onMore() },
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-        ) {
-            items(row.items) { item ->
-                MediaPosterCard(item = item, onClick = { onOpenDetail(item.sourceKey, item.id) })
-            }
-        }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(15.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                    Brush.verticalGradient(listOf(p.MoonGold, p.Amber)),
+                ),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            title,
+            style = LumenTypography.titleMedium,
+            color = p.TextPrimary,
+        )
     }
+    Spacer(Modifier.height(10.dp))
 }

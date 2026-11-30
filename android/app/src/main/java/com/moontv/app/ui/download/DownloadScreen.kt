@@ -111,24 +111,37 @@ class DownloadViewModel : ViewModel() {
 }
 
 @Composable
-fun DownloadRoute() {
+fun DownloadRoute(onBack: () -> Unit = {}) {
     val vm: DownloadViewModel = viewModel()
     val p = LocalPalette.current
 
     Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
         // 头部
-        Text(
-            "下载管理",
-            style = LumenTypography.headlineMedium,
-            color = p.TextPrimary,
-            modifier = Modifier.padding(start = 20.dp, top = 20.dp),
-        )
-        Text(
-            "离线放映队列 · 共 ${vm.tasks.size} 项",
-            style = LumenTypography.labelSmall,
-            color = p.TextMuted,
-            modifier = Modifier.padding(start = 20.dp, top = 2.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_lumen_back),
+                    contentDescription = "返回",
+                    tint = p.TextPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column {
+                Text(
+                    "下载管理",
+                    style = LumenTypography.titleLarge,
+                    color = p.TextPrimary,
+                )
+                Text(
+                    "离线放映队列 · 共 ${vm.tasks.size} 项",
+                    style = LumenTypography.labelSmall,
+                    color = p.TextMuted,
+                )
+            }
+        }
 
         // 筛选
         Row(

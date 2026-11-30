@@ -35,8 +35,40 @@ impl ApiSite {
 /// 影视分类（来自 CMS V10 的 `?ac=list` 接口）
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct Category {
+    /// 源站的 type_id —— 请求分类列表时必须传它，传中文名源站不认
     pub id: String,
     pub name: String,
+}
+
+/// 豆瓣榜单条目（只用于首页推荐展示，点开后会回到 CMS 源搜索）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct DoubanItem {
+    pub id: String,
+    pub title: String,
+    pub poster: Option<String>,
+    /// 评分，如 "8.6"
+    pub rate: Option<String>,
+    pub year: Option<String>,
+    /// 副标题，如「2026 / 中国大陆 / 剧情 古装」
+    pub subtitle: Option<String>,
+}
+
+/// 一组豆瓣榜单
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct DoubanRow {
+    /// 榜单标识，如 movie_hot_gaia
+    pub key: String,
+    /// 展示名，如「热门电影」
+    pub title: String,
+    pub items: Vec<DoubanItem>,
+}
+
+/// 本地缓存用量
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct CacheStat {
+    pub entries: u32,
+    pub bytes: u64,
+    pub ttl_minutes: u32,
 }
 
 /// 搜索结果条目（聚合去重后的统一形态）

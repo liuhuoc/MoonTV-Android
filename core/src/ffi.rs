@@ -80,6 +80,23 @@ impl MoonTvClient {
         Ok(self.inner.categories().await?)
     }
 
+    // ---------- 豆瓣首页 ----------
+
+    /// 首页豆瓣榜单；force=true 强制刷新（下拉刷新用）
+    pub async fn douban_home(&self, force: bool) -> Vec<DoubanRow> {
+        self.inner.douban_home(force).await
+    }
+
+    // ---------- 缓存 ----------
+
+    pub fn cache_clear(&self) -> Result<(), MoonTvError> {
+        Ok(self.inner.cache_clear()?)
+    }
+
+    pub fn cache_stat(&self) -> Result<CacheStat, MoonTvError> {
+        Ok(self.inner.cache_stat()?)
+    }
+
     pub async fn get_detail(&self, site_key: String, id: String) -> Result<MediaDetail, MoonTvError> {
         Ok(self.inner.get_detail(&site_key, &id).await?)
     }

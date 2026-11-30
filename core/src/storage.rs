@@ -92,6 +92,14 @@ impl Storage {
                 error           TEXT,
                 created_at      INTEGER NOT NULL
             );
+
+            -- 通用响应缓存：分类列表、发现页、豆瓣榜单都走这张表。
+            -- 目的很直接：同一份数据不重复打源站和豆瓣，避免被限流。
+            CREATE TABLE IF NOT EXISTS response_cache (
+                cache_key  TEXT PRIMARY KEY,
+                payload    TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
             "#,
         )?;
         Ok(())
@@ -339,6 +347,56 @@ impl Storage {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM download_tasks WHERE id=?1", params![id])?;
         Ok(())
+    }
+
+    // ---------- 响应缓存 ----------
+
+    /// 读取缓存；超过 max_age_secs 视为过期返回 None。
+    /// max_age_secs 传 0 表示忽略时间（用于离线兜底）。
+    pub fn cache_get(&self, key: &str, max_age_secs: i64) -> Result<Option<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt =
+            conn.prepare("SELECT payload, updated_at FROM response_cache WHERE cache_key=?1")?;
+        let row: Option<(String, i64)> = stmt
+            .query_row(params![key], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        Ok(row.and_then(|(payload, ts)| {
+            let age = chrono::Utc::now().timestamp() - ts;
+            if max_age_secs <= 0 || age <= max_age_secs {
+                Some(payload)
+            } else {
+                None
+            }
+        }))
+    }
+
+    pub fn cache_put(&self, key: &str, payload: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO response_cache (cache_key, payload, updated_at) VALUES (?1,?2,?3)
+             ON CONFLICT(cache_key) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
+            params![key, payload, chrono::Utc::now().timestamp()],
+        )?;
+        Ok(())
+    }
+
+    pub fn cache_clear(&self) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM response_cache", [])?;
+        Ok(())
+    }
+
+    /// 缓存条目数与总字节数，用于设置页展示
+    pub fn cache_stat(&self) -> Result<(u32, u64)> {
+        let conn = self.conn.lock().unwrap();
+        let count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM response_cache", [], |r| r.get(0))?;
+        let bytes: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(LENGTH(payload)), 0) FROM response_cache",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok((count as u32, bytes as u64))
     }
 }
 

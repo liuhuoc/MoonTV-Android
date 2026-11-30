@@ -50,7 +50,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.moontv.app.R
 import com.moontv.app.core.AppContainer
-import com.moontv.app.ui.theme.Lumen
+import com.moontv.app.ui.theme.LocalPalette
 import com.moontv.app.ui.theme.LumenMotion
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.MoonPhaseLoading
@@ -137,11 +137,12 @@ fun DetailRoute(
         },
     )
     val detail by vm.detail.collectAsStateWithLifecycle()
+    val p = LocalPalette.current
 
-    Box(modifier = Modifier.fillMaxSize().background(Lumen.Night)) {
+    Box(modifier = Modifier.fillMaxSize().background(p.Night)) {
         when {
             vm.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(vm.error!!, color = Lumen.Error, style = LumenTypography.bodyMedium)
+                Text(vm.error!!, color = p.Error, style = LumenTypography.bodyMedium)
             }
             detail == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 MoonPhaseLoading("正在冲洗胶片...")
@@ -151,10 +152,10 @@ fun DetailRoute(
                 if (vm.downloadHint != null) {
                     Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.TopCenter) {
                         Box(
-                            Modifier.clip(RoundedCornerShape(20.dp)).background(Lumen.Surface)
+                            Modifier.clip(RoundedCornerShape(20.dp)).background(p.Surface)
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                         ) {
-                            Text(vm.downloadHint!!, style = LumenTypography.labelMedium, color = Lumen.MoonGold)
+                            Text(vm.downloadHint!!, style = LumenTypography.labelMedium, color = p.MoonGold)
                         }
                     }
                 }
@@ -171,6 +172,7 @@ private fun DetailContent(
     onBack: () -> Unit,
 ) {
     var selectedLine by remember { mutableStateOf(0) }
+    val p = LocalPalette.current
     val line = detail.playLines.getOrNull(selectedLine)
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -188,8 +190,8 @@ private fun DetailContent(
                         Brush.verticalGradient(
                             listOf(
                                 Color.Transparent,
-                                Lumen.Night.copy(alpha = 0.5f),
-                                Lumen.Night,
+                                p.Night.copy(alpha = 0.5f),
+                                p.Night,
                             ),
                         ),
                     ),
@@ -199,12 +201,12 @@ private fun DetailContent(
                         onClick = onBack,
                         modifier = Modifier.size(40.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Lumen.Night.copy(alpha = 0.6f)),
+                            .background(p.Night.copy(alpha = 0.6f)),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_lumen_back),
                             contentDescription = "返回",
-                            tint = Lumen.MoonGold,
+                            tint = p.MoonGold,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -213,12 +215,12 @@ private fun DetailContent(
                         onClick = { vm.toggleFavorite() },
                         modifier = Modifier.size(40.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Lumen.Night.copy(alpha = 0.6f)),
+                            .background(p.Night.copy(alpha = 0.6f)),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_lumen_favorite),
                             contentDescription = "收藏",
-                            tint = if (vm.isFavorite) Lumen.Error else Lumen.MoonGold,
+                            tint = if (vm.isFavorite) p.Error else p.MoonGold,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -229,7 +231,7 @@ private fun DetailContent(
                     Text(
                         detail.title,
                         style = LumenTypography.displayLarge.copy(fontSize = 32.sp),
-                        color = Lumen.TextPrimary,
+                        color = p.TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -237,7 +239,7 @@ private fun DetailContent(
                     Text(
                         listOfNotNull(detail.year, detail.category).joinToString("  ·  "),
                         style = LumenTypography.labelMedium,
-                        color = Lumen.MoonGold,
+                        color = p.MoonGold,
                     )
                 }
             }
@@ -248,7 +250,7 @@ private fun DetailContent(
                 Text(
                     desc,
                     style = LumenTypography.bodyLarge,
-                    color = Lumen.TextSecondary,
+                    color = p.TextSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
                 Spacer(Modifier.height(20.dp))
@@ -259,7 +261,7 @@ private fun DetailContent(
             Text(
                 "播放线路",
                 style = LumenTypography.titleMedium,
-                color = Lumen.TextPrimary,
+                color = p.TextPrimary,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(10.dp))
@@ -272,10 +274,10 @@ private fun DetailContent(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) Lumen.MoonGold else Lumen.Surface)
+                            .background(if (active) p.MoonGold else p.Surface)
                             .border(
                                 1.dp,
-                                if (active) Lumen.MoonGold else Lumen.Border,
+                                if (active) p.MoonGold else p.Border,
                                 RoundedCornerShape(10.dp),
                             )
                             .clickable(
@@ -287,7 +289,7 @@ private fun DetailContent(
                         Text(
                             playLine.name,
                             style = LumenTypography.labelMedium,
-                            color = if (active) Lumen.Night else Lumen.TextSecondary,
+                            color = if (active) p.Night else p.TextSecondary,
                         )
                     }
                 }
@@ -296,7 +298,7 @@ private fun DetailContent(
             Text(
                 "${line?.episodes?.size ?: 0} 集 · 选择开始放映",
                 style = LumenTypography.labelMedium,
-                color = Lumen.TextMuted,
+                color = p.TextMuted,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(12.dp))
@@ -326,8 +328,8 @@ private fun DetailContent(
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Lumen.Surface)
-                                .border(1.dp, Lumen.Border, RoundedCornerShape(10.dp))
+                                .background(p.Surface)
+                                .border(1.dp, p.Border, RoundedCornerShape(10.dp))
                                 .clickable(
                                     indication = null,
                                     interactionSource = remember { MutableInteractionSource() },
@@ -337,7 +339,7 @@ private fun DetailContent(
                             Text(
                                 ep.label,
                                 style = LumenTypography.labelMedium,
-                                color = Lumen.TextPrimary,
+                                color = p.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -349,7 +351,7 @@ private fun DetailContent(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_lumen_download),
                                     contentDescription = "下载",
-                                    tint = Lumen.MoonGold,
+                                    tint = p.MoonGold,
                                     modifier = Modifier.size(13.dp),
                                 )
                             }
