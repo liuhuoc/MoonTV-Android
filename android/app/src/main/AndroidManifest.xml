@@ -6,23 +6,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!--
-      「会员平台直达」要把片名交给官方 App 的搜索页。
-      Android 11+ 有包可见性限制，这里显式声明要唤起的包，
-      否则部分机型上 setPackage 的隐式 Intent 会解析失败、只能落到浏览器。
-    -->
-    <queries>
-        <package android:name="com.tencent.qqlive" />
-        <package android:name="tv.danmaku.bili" />
-        <package android:name="com.qiyi.video" />
-        <package android:name="com.youku.phone" />
-        <package android:name="com.hunantv.imgo.activity" />
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="https" />
-        </intent>
-    </queries>
-
     <application
         android:name=".MoonTVApplication"
         android:allowBackup="true"

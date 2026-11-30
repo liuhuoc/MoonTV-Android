@@ -49,7 +49,6 @@ import com.moontv.app.ui.detail.DetailRoute
 import com.moontv.app.ui.download.DownloadRoute
 import com.moontv.app.ui.home.HomeRoute
 import com.moontv.app.ui.library.LibraryRoute
-import com.moontv.app.ui.member.MemberRoute
 import com.moontv.app.ui.player.PlayerRoute
 import com.moontv.app.ui.search.SearchRoute
 import com.moontv.app.ui.settings.SettingsRoute
@@ -65,7 +64,6 @@ object Routes {
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
     const val DOWNLOAD = "download"
-    const val MEMBER = "member"
     const val DETAIL = "detail"
     const val PLAYER = "player"
 }
@@ -200,20 +198,7 @@ fun AppNavHost(dark: Boolean = true) {
                     enterTransition = { tabEnter },
                     exitTransition = { tabExit },
                 ) {
-                    SettingsRoute(
-                        onOpenDownloads = { navController.navigate(Routes.DOWNLOAD) },
-                        onOpenMembers = { navController.navigate(Routes.MEMBER) },
-                    )
-                }
-
-                composable(
-                    Routes.MEMBER,
-                    enterTransition = { pushEnter },
-                    exitTransition = { fadeOut(tween(0)) },
-                    popEnterTransition = { popEnter },
-                    popExitTransition = { popExit },
-                ) {
-                    MemberRoute(onBack = { navController.popBackStack() })
+                    SettingsRoute(onOpenDownloads = { navController.navigate(Routes.DOWNLOAD) })
                 }
 
                 composable(

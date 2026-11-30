@@ -42,7 +42,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moontv.app.R
 import com.moontv.app.core.AppContainer
-import com.moontv.app.core.MemberStore
 import com.moontv.app.core.SettingsRepository
 import com.moontv.app.core.ThemeState
 import com.moontv.app.ui.theme.LumenTypography
@@ -196,10 +195,7 @@ class SettingsViewModel : ViewModel() {
 }
 
 @Composable
-fun SettingsRoute(
-    onOpenDownloads: () -> Unit,
-    onOpenMembers: () -> Unit = {},
-) {
+fun SettingsRoute(onOpenDownloads: () -> Unit) {
     val vm: SettingsViewModel = viewModel()
     val p = LocalPalette.current
 
@@ -329,27 +325,6 @@ fun SettingsRoute(
         }
 
         item {
-            SectionCard("会员平台") {
-                val marked = MemberStore.enabled.size
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("我的会员", style = LumenTypography.bodyLarge, color = p.text)
-                        Text(
-                            if (marked == 0) {
-                                "标记已开通的平台，详情页一键跳去官方 App 看"
-                            } else {
-                                "已标记 $marked 个平台，详情页会排在最前面"
-                            },
-                            style = LumenTypography.labelSmall,
-                            color = p.textFaint,
-                        )
-                    }
-                    PillButton("管理") { onOpenMembers() }
-                }
-            }
-        }
-
-        item {
             SectionCard("内容源") {
                 Hint("关闭不稳定的源可以加快搜索；健康度低于 50 会被自动降权")
                 Spacer(Modifier.height(4.dp))
@@ -439,7 +414,7 @@ fun SettingsRoute(
                     Column {
                         Text("流光影院 Lumen", style = LumenTypography.bodyLarge, color = p.text)
                         Text(
-                            "v0.6.0 · Rust 核心 + Compose · 已适配小米 14 Pro",
+                            "v0.5.0 · Rust 核心 + Compose · 已适配小米 14 Pro",
                             style = LumenTypography.labelSmall,
                             color = p.textFaint,
                         )

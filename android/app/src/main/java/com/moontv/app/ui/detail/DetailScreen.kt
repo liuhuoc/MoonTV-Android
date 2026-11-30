@@ -50,7 +50,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.moontv.app.R
 import com.moontv.app.core.AppContainer
-import com.moontv.app.ui.components.PlatformChipWrap
 import com.moontv.app.ui.theme.LumenMotion
 import com.moontv.app.ui.theme.LumenSectionHeader
 import com.moontv.app.ui.theme.LumenTypography
@@ -532,21 +531,6 @@ private fun DetailContent(
                     }
                 }
             }
-        }
-
-        // 正版平台：会员别浪费 —— 直接带着片名跳去官方 App
-        item {
-            Spacer(Modifier.height(26.dp))
-            LumenSectionHeader(
-                title = "在正版平台看",
-                subtitle = "跳转官方 App，会员画质与音效原样生效",
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            PlatformChipWrap(
-                keyword = detail.title,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
         }
 
         item {

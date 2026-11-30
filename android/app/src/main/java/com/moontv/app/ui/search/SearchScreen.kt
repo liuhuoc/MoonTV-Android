@@ -48,10 +48,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moontv.app.R
 import com.moontv.app.core.AppContainer
-import com.moontv.app.core.MemberStore
 import com.moontv.app.core.SettingsRepository
 import com.moontv.app.ui.components.MediaListCard
-import com.moontv.app.ui.components.PlatformChipWrap
 import com.moontv.app.ui.theme.EmptyProjection
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
@@ -249,23 +247,11 @@ fun SearchRoute(
 
             state.searched -> {
                 if (vm.results.isEmpty()) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Spacer(Modifier.weight(1f))
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         EmptyProjection(
-                            title = "聚合源里没有这部片",
-                            subtitle = "也许你开通的会员平台正好有，直接过去搜",
+                            title = "没找到这部片",
+                            subtitle = "换个关键词，或者少写几个字试试",
                         )
-                        Spacer(Modifier.height(8.dp))
-                        PlatformChipWrap(
-                            keyword = vm.keyword,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                            onlyEnabled = MemberStore.enabled.isNotEmpty(),
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Spacer(Modifier.height(60.dp))
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
