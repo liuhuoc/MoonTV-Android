@@ -79,9 +79,9 @@ object SettingsRepository {
         get() = getInt(KEY_SKIP_OUTRO, 0)
         set(value) = putInt(KEY_SKIP_OUTRO, value)
 
-    /** 智能跳广告：自动越过片头里的广告分段 */
+    /** 智能跳广告：解析 m3u8，识别到贴片广告边界才跳（默认开启） */
     var skipAd: Boolean
-        get() = getBool(KEY_SKIP_AD, false)
+        get() = getBool(KEY_SKIP_AD, true)
         set(value) = putBool(KEY_SKIP_AD, value)
 
     /** 默认播放倍速 */

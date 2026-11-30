@@ -674,6 +674,13 @@ fun PlayerRoute(
                             .clickable {
                                 exoPlayer?.seekTo(introMsForPill)
                                 introApplied = true
+                                // 顺手记住这部剧的片头长度，下次进来直接跳
+                                val sec = (introMsForPill / 1000).toInt()
+                                if (sec > 0 && skipIntro == 0) {
+                                    skipIntro = sec
+                                    SettingsRepository.setSkipIntroFor(sourceKey, mediaId, sec)
+                                    notice = "已记住本剧片头 ${sec} 秒"
+                                }
                             }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
