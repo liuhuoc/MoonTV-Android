@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!--
+      全 App edge-to-edge：状态栏 / 导航栏透明，内容画到屏幕边缘。
+      windowLayoutInDisplayCutoutMode=shortEdges 让小米 14 Pro 的挖孔不再顶开状态栏。
+    -->
     <style name="Theme.MoonTV" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowBackground">@color/lumen_night</item>
     </style>
 </resources>

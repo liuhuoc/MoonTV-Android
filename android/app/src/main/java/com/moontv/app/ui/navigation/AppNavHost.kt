@@ -1,14 +1,21 @@
 package com.moontv.app.ui.navigation
 
 import android.net.Uri
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,10 +28,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,8 +52,10 @@ import com.moontv.app.ui.library.LibraryRoute
 import com.moontv.app.ui.player.PlayerRoute
 import com.moontv.app.ui.search.SearchRoute
 import com.moontv.app.ui.settings.SettingsRoute
+import com.moontv.app.ui.theme.LumenMotion
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
+import com.moontv.app.ui.theme.bounceClick
 
 object Routes {
     const val HOME = "home"
@@ -72,8 +82,22 @@ private val mainRoutes = setOf(
     Routes.HOME, Routes.CATEGORY, Routes.SEARCH, Routes.LIBRARY, Routes.SETTINGS,
 )
 
+/** 底部 Tab 之间：纯淡入淡出，避免左右滑动带来的「层级变化」错觉 */
+private val tabEnter: EnterTransition = fadeIn(tween(180))
+private val tabExit: ExitTransition = fadeOut(tween(120))
+
+/** 二级页面：轻微右滑 + 淡入，退场反向 */
+private val pushEnter: EnterTransition =
+    fadeIn(tween(220)) + slideInHorizontally(tween(320)) { it / 10 }
+private val pushExit: ExitTransition =
+    fadeOut(tween(150)) + slideOutHorizontally(tween(300)) { -it / 20 }
+private val popEnter: EnterTransition =
+    fadeIn(tween(200)) + slideInHorizontally(tween(300)) { -it / 20 }
+private val popExit: ExitTransition =
+    fadeOut(tween(140)) + slideOutHorizontally(tween(260)) { it / 10 }
+
 @Composable
-fun AppNavHost() {
+fun AppNavHost(dark: Boolean = true) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     // destination.route 对带参路由是 "category?cat={cat}"，先截掉问号后再判断，
@@ -84,7 +108,10 @@ fun AppNavHost() {
     val p = LocalPalette.current
 
     Scaffold(
-        containerColor = p.Night,
+        containerColor = p.bg,
+        // 全 App 走 edge-to-edge：Scaffold 不再代劳系统栏内边距，
+        // 由底栏和每个页面自己处理，避免小米上出现「双重留白」。
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {
                 LumenBottomBar(
@@ -102,8 +129,15 @@ fun AppNavHost() {
         },
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
-            NavHost(navController, startDestination = Routes.HOME) {
-                composable(Routes.HOME) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+            ) {
+                composable(
+                    Routes.HOME,
+                    enterTransition = { tabEnter },
+                    exitTransition = { tabExit },
+                ) {
                     HomeRoute(
                         onOpenDetail = { sourceKey, id ->
                             navController.navigate("${Routes.DETAIL}/$sourceKey/$id")
@@ -122,6 +156,8 @@ fun AppNavHost() {
                 composable(
                     "${Routes.CATEGORY}?cat={cat}",
                     arguments = listOf(navArgument("cat") { defaultValue = "" }),
+                    enterTransition = { tabEnter },
+                    exitTransition = { tabExit },
                 ) { entry ->
                     CategoryRoute(
                         initialCategory = entry.arguments?.getString("cat").orEmpty(),
@@ -134,6 +170,8 @@ fun AppNavHost() {
                 composable(
                     "${Routes.SEARCH}?q={q}",
                     arguments = listOf(navArgument("q") { defaultValue = "" }),
+                    enterTransition = { tabEnter },
+                    exitTransition = { tabExit },
                 ) { entry ->
                     SearchRoute(
                         initialQuery = entry.arguments?.getString("q").orEmpty(),
@@ -143,7 +181,11 @@ fun AppNavHost() {
                     )
                 }
 
-                composable(Routes.LIBRARY) {
+                composable(
+                    Routes.LIBRARY,
+                    enterTransition = { tabEnter },
+                    exitTransition = { tabExit },
+                ) {
                     LibraryRoute(
                         onOpenDetail = { sourceKey, id ->
                             navController.navigate("${Routes.DETAIL}/$sourceKey/$id")
@@ -151,11 +193,21 @@ fun AppNavHost() {
                     )
                 }
 
-                composable(Routes.SETTINGS) {
+                composable(
+                    Routes.SETTINGS,
+                    enterTransition = { tabEnter },
+                    exitTransition = { tabExit },
+                ) {
                     SettingsRoute(onOpenDownloads = { navController.navigate(Routes.DOWNLOAD) })
                 }
 
-                composable(Routes.DOWNLOAD) {
+                composable(
+                    Routes.DOWNLOAD,
+                    enterTransition = { pushEnter },
+                    exitTransition = { fadeOut(tween(0)) },
+                    popEnterTransition = { popEnter },
+                    popExitTransition = { popExit },
+                ) {
                     DownloadRoute(onBack = { navController.popBackStack() })
                 }
 
@@ -165,6 +217,10 @@ fun AppNavHost() {
                         navArgument("sourceKey") { type = NavType.StringType },
                         navArgument("mediaId") { type = NavType.StringType },
                     ),
+                    enterTransition = { pushEnter },
+                    exitTransition = { pushExit },
+                    popEnterTransition = { popEnter },
+                    popExitTransition = { popExit },
                 ) { entry ->
                     val sourceKey = entry.arguments?.getString("sourceKey").orEmpty()
                     val mediaId = entry.arguments?.getString("mediaId").orEmpty()
@@ -173,6 +229,11 @@ fun AppNavHost() {
                         mediaId = mediaId,
                         onPlay = { lineIndex, episodeIndex ->
                             navController.navigate("${Routes.PLAYER}/$sourceKey/$mediaId/$lineIndex/$episodeIndex")
+                        },
+                        onSwitchSource = { newSource, newId ->
+                            navController.navigate("${Routes.DETAIL}/$newSource/$newId") {
+                                popUpTo("${Routes.DETAIL}/{sourceKey}/{mediaId}") { inclusive = true }
+                            }
                         },
                         onBack = { navController.popBackStack() },
                     )
@@ -186,6 +247,10 @@ fun AppNavHost() {
                         navArgument("lineIndex") { type = NavType.IntType },
                         navArgument("episodeIndex") { type = NavType.IntType },
                     ),
+                    enterTransition = { fadeIn(tween(200)) },
+                    exitTransition = { fadeOut(tween(180)) },
+                    popEnterTransition = { fadeIn(tween(200)) },
+                    popExitTransition = { fadeOut(tween(180)) },
                 ) { entry ->
                     val args = entry.arguments!!
                     PlayerRoute(
@@ -193,6 +258,7 @@ fun AppNavHost() {
                         mediaId = args.getString("mediaId").orEmpty(),
                         lineIndex = args.getInt("lineIndex"),
                         episodeIndex = args.getInt("episodeIndex"),
+                        dark = dark,
                         onBack = { navController.popBackStack() },
                         onSwitchEpisode = { newLine, newEp ->
                             navController.popBackStack()
@@ -213,33 +279,57 @@ private fun LumenBottomBar(
     onSelect: (String) -> Unit,
 ) {
     val p = LocalPalette.current
-    Box(modifier = Modifier.fillMaxWidth().background(p.Surface).navigationBarsPadding()) {
+    val haptic = LocalHapticFeedback.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(p.surface),
+    ) {
+        // 顶部一条几乎看不见的分割线：比阴影干净，也比纯色块有层次
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.line.copy(alpha = 0.7f)))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(top = 7.dp, bottom = 5.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEach { tab ->
                 val active = currentRoute == tab.route
+                val tint by animateColorAsState(
+                    targetValue = if (active) p.accent else p.textFaint,
+                    animationSpec = tween(LumenMotion.FAST),
+                    label = "tabTint",
+                )
+                val pill by animateColorAsState(
+                    targetValue = if (active) p.accentWash else p.surface.copy(alpha = 0f),
+                    animationSpec = tween(LumenMotion.BASE),
+                    label = "tabPill",
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                        ) { onSelect(tab.route) },
+                        .bounceClick {
+                            if (!active) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(tab.route)
+                            }
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(if (active) p.MoonGold.copy(alpha = 0.13f) else androidx.compose.ui.graphics.Color.Transparent),
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(pill)
+                            .padding(horizontal = 15.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(tab.icon),
                             contentDescription = tab.label,
-                            tint = if (active) p.MoonGold else p.TextMuted,
+                            tint = tint,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -248,10 +338,10 @@ private fun LumenBottomBar(
                         tab.label,
                         style = LumenTypography.labelSmall.copy(
                             fontSize = 10.sp,
-                            letterSpacing = 0.sp,
+                            letterSpacing = 0.2.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         ),
-                        color = if (active) p.MoonGold else p.TextMuted,
+                        color = tint,
                     )
                 }
             }

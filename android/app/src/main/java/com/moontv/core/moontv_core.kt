@@ -807,6 +807,8 @@ internal open class UniffiVTableCallbackInterfaceDownloadListener(
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -861,6 +863,8 @@ fun uniffi_moontv_core_checksum_method_moontvclient_list_favorites(
 fun uniffi_moontv_core_checksum_method_moontvclient_list_play_records(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_load_sources_from_json(
+): Short
+fun uniffi_moontv_core_checksum_method_moontvclient_probe_ad(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_remove_favorite(
 ): Short
@@ -979,6 +983,8 @@ fun uniffi_moontv_core_fn_method_moontvclient_list_favorites(`ptr`: Pointer,unif
 fun uniffi_moontv_core_fn_method_moontvclient_list_play_records(`ptr`: Pointer,`limit`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_moontv_core_fn_method_moontvclient_load_sources_from_json(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+fun uniffi_moontv_core_fn_method_moontvclient_probe_ad(`ptr`: Pointer,`url`: RustBuffer.ByValue,
 ): Long
 fun uniffi_moontv_core_fn_method_moontvclient_remove_favorite(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,`sourceKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -1182,6 +1188,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_load_sources_from_json() != 13645.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_moontv_core_checksum_method_moontvclient_probe_ad() != 12588.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_remove_favorite() != 48556.toShort()) {
@@ -1779,6 +1788,11 @@ public interface MoonTvClientInterface {
     
     fun `loadSourcesFromJson`(`path`: kotlin.String): kotlin.ULong
     
+    /**
+     * 分析 m3u8 片头广告，返回建议跳过的时间点
+     */
+    suspend fun `probeAd`(`url`: kotlin.String): AdProbe
+    
     fun `removeFavorite`(`mediaId`: kotlin.String, `sourceKey`: kotlin.String)
     
     fun `resolvePlayback`(`detail`: MediaDetail, `lineIndex`: kotlin.ULong, `episodeIndex`: kotlin.ULong): PlaybackInfo
@@ -2192,6 +2206,29 @@ open class MoonTvClient: Disposable, AutoCloseable, MoonTvClientInterface
     
 
     
+    /**
+     * 分析 m3u8 片头广告，返回建议跳过的时间点
+     */
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `probeAd`(`url`: kotlin.String) : AdProbe {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_moontv_core_fn_method_moontvclient_probe_ad(
+                thisPtr,
+                FfiConverterString.lower(`url`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAdProbe.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
+
+    
     @Throws(MoonTvException::class)override fun `removeFavorite`(`mediaId`: kotlin.String, `sourceKey`: kotlin.String)
         = 
     callWithPointer {
@@ -2346,6 +2383,75 @@ public object FfiConverterTypeMoonTvClient: FfiConverter<MoonTvClient, Pointer> 
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+
+/**
+ * 片头广告探测结果（解析 m3u8 得到，供播放器决定跳过多少）
+ */
+data class AdProbe (
+    /**
+     * 建议跳到的位置（毫秒）；0 表示未识别到片头广告
+     */
+    var `introMs`: kotlin.ULong, 
+    /**
+     * 识别出的广告时长（毫秒）
+     */
+    var `adMs`: kotlin.ULong, 
+    /**
+     * 识别方式：cue / discontinuity / short-segments / none / error / skip
+     */
+    var `method`: kotlin.String, 
+    /**
+     * 播放列表切片数
+     */
+    var `segments`: kotlin.UInt, 
+    /**
+     * 播放列表总时长（毫秒）
+     */
+    var `totalMs`: kotlin.ULong, 
+    /**
+     * 给用户看的中文说明
+     */
+    var `note`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAdProbe: FfiConverterRustBuffer<AdProbe> {
+    override fun read(buf: ByteBuffer): AdProbe {
+        return AdProbe(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AdProbe) = (
+            FfiConverterULong.allocationSize(value.`introMs`) +
+            FfiConverterULong.allocationSize(value.`adMs`) +
+            FfiConverterString.allocationSize(value.`method`) +
+            FfiConverterUInt.allocationSize(value.`segments`) +
+            FfiConverterULong.allocationSize(value.`totalMs`) +
+            FfiConverterString.allocationSize(value.`note`)
+    )
+
+    override fun write(value: AdProbe, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`introMs`, buf)
+            FfiConverterULong.write(value.`adMs`, buf)
+            FfiConverterString.write(value.`method`, buf)
+            FfiConverterUInt.write(value.`segments`, buf)
+            FfiConverterULong.write(value.`totalMs`, buf)
+            FfiConverterString.write(value.`note`, buf)
     }
 }
 

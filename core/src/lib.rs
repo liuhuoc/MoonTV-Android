@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod douban;
+pub mod hls;
 pub mod ffi;
 pub mod download;
 pub mod model;

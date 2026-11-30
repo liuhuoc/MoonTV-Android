@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +46,7 @@ import com.moontv.app.core.SettingsRepository
 import com.moontv.app.core.ThemeState
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
+import com.moontv.app.ui.theme.bounceClick
 import com.moontv.core.ApiSite
 import com.moontv.core.CacheStat
 import com.moontv.core.SourceHealthInfo
@@ -64,6 +68,12 @@ class SettingsViewModel : ViewModel() {
     var autoNext by mutableStateOf(SettingsRepository.autoNext)
         private set
     var skipAd by mutableStateOf(SettingsRepository.skipAd)
+        private set
+    var immersive by mutableStateOf(SettingsRepository.immersive)
+        private set
+    var gestures by mutableStateOf(SettingsRepository.gestures)
+        private set
+    var haptics by mutableStateOf(SettingsRepository.haptics)
         private set
     var cacheMinutes by mutableStateOf(SettingsRepository.cacheMinutes)
         private set
@@ -129,6 +139,21 @@ class SettingsViewModel : ViewModel() {
         SettingsRepository.skipAd = value
     }
 
+    fun updateImmersive(value: Boolean) {
+        immersive = value
+        SettingsRepository.immersive = value
+    }
+
+    fun updateGestures(value: Boolean) {
+        gestures = value
+        SettingsRepository.gestures = value
+    }
+
+    fun updateHaptics(value: Boolean) {
+        haptics = value
+        SettingsRepository.haptics = value
+    }
+
     fun updateCacheMinutes(value: Int) {
         cacheMinutes = value
         SettingsRepository.cacheMinutes = value
@@ -175,74 +200,62 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
     val p = LocalPalette.current
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(p.Night),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(modifier = Modifier.padding(top = 18.dp, bottom = 2.dp)) {
+            Column(modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)) {
                 Text(
                     "设置",
-                    style = LumenTypography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = p.TextPrimary,
+                    style = LumenTypography.headlineMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                    color = p.text,
                 )
-                Text("按自己的习惯调教这个影院", style = LumenTypography.bodyMedium, color = p.TextMuted)
+                Spacer(Modifier.height(2.dp))
+                Text("按自己的习惯调教这个影院", style = LumenTypography.bodyMedium, color = p.textFaint)
             }
         }
 
-        // 外观
         item {
             SectionCard("外观") {
-                Text("主题", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                Spacer(Modifier.height(10.dp))
+                SettingLabel("主题")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeChip("跟随系统", vm.themeMode == SettingsRepository.THEME_SYSTEM, Modifier.weight(1f)) {
+                    ChoiceChip("跟随系统", vm.themeMode == SettingsRepository.THEME_SYSTEM, Modifier.weight(1f)) {
                         vm.setTheme(SettingsRepository.THEME_SYSTEM)
                     }
-                    ThemeChip("浅色", vm.themeMode == SettingsRepository.THEME_LIGHT, Modifier.weight(1f)) {
+                    ChoiceChip("浅色", vm.themeMode == SettingsRepository.THEME_LIGHT, Modifier.weight(1f)) {
                         vm.setTheme(SettingsRepository.THEME_LIGHT)
                     }
-                    ThemeChip("深色", vm.themeMode == SettingsRepository.THEME_DARK, Modifier.weight(1f)) {
+                    ChoiceChip("深色", vm.themeMode == SettingsRepository.THEME_DARK, Modifier.weight(1f)) {
                         vm.setTheme(SettingsRepository.THEME_DARK)
                     }
                 }
+                Hint("整个 App（含播放页、搜索页）共用一套配色，切换后立即生效")
             }
         }
 
-        // 播放
         item {
             SectionCard("播放") {
-                Text("解码方式", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                Spacer(Modifier.height(10.dp))
+                SettingLabel("解码方式")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeChip("硬解优先", vm.decoder == SettingsRepository.DECODER_HARD, Modifier.weight(1f)) {
+                    ChoiceChip("硬解优先", vm.decoder == SettingsRepository.DECODER_HARD, Modifier.weight(1f)) {
                         vm.updateDecoder(SettingsRepository.DECODER_HARD)
                     }
-                    ThemeChip("软解优先", vm.decoder == SettingsRepository.DECODER_SOFT, Modifier.weight(1f)) {
+                    ChoiceChip("软解优先", vm.decoder == SettingsRepository.DECODER_SOFT, Modifier.weight(1f)) {
                         vm.updateDecoder(SettingsRepository.DECODER_SOFT)
                     }
-                    ThemeChip("仅硬解", vm.decoder == SettingsRepository.DECODER_HARD_ONLY, Modifier.weight(1f)) {
+                    ChoiceChip("仅硬解", vm.decoder == SettingsRepository.DECODER_HARD_ONLY, Modifier.weight(1f)) {
                         vm.updateDecoder(SettingsRepository.DECODER_HARD_ONLY)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "花屏、黑屏时优先尝试「软解优先」",
-                    style = LumenTypography.labelSmall,
-                    color = p.TextMuted,
-                )
+                Hint("花屏、黑屏或有声无画时，换成「软解优先」；软解更吃电但兼容性最好")
 
                 Divider()
 
-                Text("默认倍速", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                Spacer(Modifier.height(10.dp))
+                SettingLabel("默认倍速")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { s ->
-                        ThemeChip(
-                            label = if (s == 1.0f) "1x" else "${s}x".replace(".0x", "x"),
-                            active = vm.speed == s,
-                            modifier = Modifier.weight(1f),
-                        ) { vm.updateSpeed(s) }
+                        ChoiceChip(speedLabel(s), vm.speed == s, Modifier.weight(1f)) { vm.updateSpeed(s) }
                     }
                 }
 
@@ -250,9 +263,21 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
 
                 SwitchRow(
                     title = "进入播放自动横屏",
-                    subtitle = "全屏观看体验更好",
+                    subtitle = "横屏观看 + 自动隐藏系统栏",
                     checked = vm.autoFullscreen,
                     onChange = { vm.updateAutoFullscreen(it) },
+                )
+                SwitchRow(
+                    title = "沉浸式播放",
+                    subtitle = "隐藏状态栏和底部小横条，从边缘上滑可临时呼出",
+                    checked = vm.immersive,
+                    onChange = { vm.updateImmersive(it) },
+                )
+                SwitchRow(
+                    title = "播放手势",
+                    subtitle = "左右滑调进度 · 上下滑调亮度/音量 · 长按 3 倍速",
+                    checked = vm.gestures,
+                    onChange = { vm.updateGestures(it) },
                 )
                 SwitchRow(
                     title = "播完自动下一集",
@@ -262,33 +287,22 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
                 )
                 SwitchRow(
                     title = "智能跳过广告",
-                    subtitle = "片头检测到广告段时自动越过",
+                    subtitle = "解析 m3u8 分片，识别到贴片广告才跳，识别不到不乱跳",
                     checked = vm.skipAd,
                     onChange = { vm.updateSkipAd(it) },
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "片头片尾跳过按每部影片单独设置，在播放页的「播放设置」里调",
-                    style = LumenTypography.labelSmall,
-                    color = p.TextMuted,
-                )
+                Hint("片头/片尾时长每部剧都不一样，具体秒数在播放页「播放设置」里按影片调整")
             }
         }
 
-        // 缓存
         item {
             SectionCard("缓存") {
-                Text("推荐与分类缓存时长", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "缓存能显著减少请求，豆瓣对频繁访问会限流",
-                    style = LumenTypography.labelSmall,
-                    color = p.TextMuted,
-                )
+                SettingLabel("推荐与分类缓存时长")
+                Hint("缓存能显著减少请求，豆瓣对频繁访问会限流")
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(30, 60, 180, 360).forEach { m ->
-                        ThemeChip(
+                        ChoiceChip(
                             label = if (m < 60) "${m}分钟" else "${m / 60}小时",
                             active = vm.cacheMinutes == m,
                             modifier = Modifier.weight(1f),
@@ -298,11 +312,11 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
                 Divider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("已缓存数据", style = LumenTypography.bodyLarge, color = p.TextPrimary)
+                        Text("已缓存数据", style = LumenTypography.bodyLarge, color = p.text)
                         Text(
                             formatCache(vm.cacheStat),
                             style = LumenTypography.labelSmall,
-                            color = p.TextMuted,
+                            color = p.textFaint,
                         )
                     }
                     PillButton(if (vm.clearing) "清理中..." else "清空缓存") { vm.clearCache() }
@@ -310,15 +324,10 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
             }
         }
 
-        // 内容源
         item {
             SectionCard("内容源") {
-                Text(
-                    "关闭不稳定的源可以加快搜索",
-                    style = LumenTypography.labelSmall,
-                    color = p.TextMuted,
-                )
-                Spacer(Modifier.height(6.dp))
+                Hint("关闭不稳定的源可以加快搜索；健康度低于 50 会被自动降权")
+                Spacer(Modifier.height(4.dp))
                 vm.sites.forEachIndexed { index, site ->
                     if (index > 0) Divider()
                     val h = vm.health[site.key]
@@ -328,85 +337,70 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .size(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
                                 .background(
                                     when {
-                                        h == null -> p.TextMuted
-                                        h.circuitOpen -> p.Error
-                                        h.score >= 70 -> p.Success
-                                        else -> p.Amber
+                                        !site.enabled -> p.textFaint.copy(alpha = 0.5f)
+                                        h == null -> p.textFaint
+                                        h.circuitOpen -> p.error
+                                        h.score >= 70 -> p.success
+                                        else -> p.accent
                                     },
                                 ),
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                site.name,
-                                style = LumenTypography.bodyMedium,
-                                color = p.TextPrimary,
-                            )
+                            Text(site.name, style = LumenTypography.bodyMedium, color = p.text)
                             if (h != null) {
                                 Text(
-                                    "健康度 ${h.score.toInt()} · 成功 ${h.success} / 失败 ${h.failures}",
+                                    "健康度 ${h.score.toInt()} · 成功 ${h.success} / 失败 ${h.failures}" +
+                                        if (h.circuitOpen) " · 已熔断" else "",
                                     style = LumenTypography.labelSmall,
-                                    color = p.TextMuted,
+                                    color = p.textFaint,
                                 )
                             }
                         }
                         Switch(
                             checked = site.enabled,
                             onCheckedChange = { vm.toggleSite(site, it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = p.Night,
-                                checkedTrackColor = p.MoonGold,
-                                uncheckedThumbColor = p.TextMuted,
-                                uncheckedTrackColor = p.SurfaceRaised,
-                            ),
+                            colors = switchColors(),
                         )
                     }
                 }
             }
         }
 
-        // 下载
         item {
             SectionCard("下载") {
-                Text("同时下载任务数", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                Spacer(Modifier.height(10.dp))
+                SettingLabel("同时下载任务数")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (1..5).forEach { n ->
-                        ThemeChip(
-                            label = "$n",
-                            active = vm.downloadConcurrency == n,
-                            modifier = Modifier.weight(1f),
-                        ) { vm.updateDownloadConcurrency(n) }
+                        ChoiceChip("$n", vm.downloadConcurrency == n, Modifier.weight(1f)) {
+                            vm.updateDownloadConcurrency(n)
+                        }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("单任务分片线程数", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
+                SettingLabel("单任务分片线程数")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(1, 2, 3, 4, 6).forEach { n ->
-                        ThemeChip(
-                            label = "$n",
-                            active = vm.downloadThreads == n,
-                            modifier = Modifier.weight(1f),
-                        ) { vm.updateDownloadThreads(n) }
+                        ChoiceChip("$n", vm.downloadThreads == n, Modifier.weight(1f)) {
+                            vm.updateDownloadThreads(n)
+                        }
                     }
                 }
                 Divider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("下载管理", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                        Text("查看进度、暂停或删除任务", style = LumenTypography.labelSmall, color = p.TextMuted)
+                        Text("下载管理", style = LumenTypography.bodyLarge, color = p.text)
+                        Text("查看进度、暂停或删除任务", style = LumenTypography.labelSmall, color = p.textFaint)
                     }
                     PillButton("打开") { onOpenDownloads() }
                 }
             }
         }
 
-        // 关于
         item {
             SectionCard("关于") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -418,8 +412,12 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
                     )
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("流光影院 Lumen", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                        Text("v0.4.0 · Rust 核心 + Compose", style = LumenTypography.labelSmall, color = p.TextMuted)
+                        Text("流光影院 Lumen", style = LumenTypography.bodyLarge, color = p.text)
+                        Text(
+                            "v0.5.0 · Rust 核心 + Compose · 已适配小米 14 Pro",
+                            style = LumenTypography.labelSmall,
+                            color = p.textFaint,
+                        )
                     }
                 }
             }
@@ -427,52 +425,72 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
     }
 }
 
+private fun speedLabel(s: Float): String =
+    if (s == s.toInt().toFloat()) "${s.toInt()}x" else "${s}x"
+
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(p.Surface)
-            .padding(14.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(p.surface)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
             title,
-            style = LumenTypography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 1.sp),
-            color = p.MoonGold,
+            style = LumenTypography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 1.4.sp),
+            color = p.textFaint,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         content()
     }
 }
 
 @Composable
-private fun ThemeChip(
+private fun SettingLabel(text: String) {
+    val p = LocalPalette.current
+    Text(text, style = LumenTypography.bodyLarge, color = p.text)
+    Spacer(Modifier.height(9.dp))
+}
+
+@Composable
+private fun Hint(text: String) {
+    val p = LocalPalette.current
+    Spacer(Modifier.height(8.dp))
+    Text(text, style = LumenTypography.labelSmall, color = p.textFaint, lineHeight = 16.sp)
+}
+
+@Composable
+private fun ChoiceChip(
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val haptic = LocalHapticFeedback.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(if (active) p.MoonGold else p.SurfaceRaised)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-            ) { onClick() }
+            .background(if (active) p.accentWash else p.raised)
+            .bounceClick {
+                if (SettingsRepository.haptics) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                onClick()
+            }
             .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             style = LumenTypography.bodyMedium.copy(
-                fontSize = 12.sp,
+                fontSize = 12.5.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = if (active) p.Night else p.TextSecondary,
+            color = if (active) p.accent else p.textDim,
         )
     }
 }
@@ -485,50 +503,64 @@ private fun SwitchRow(
     onChange: (Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
+    val haptic = LocalHapticFeedback.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            ) {
+                if (SettingsRepository.haptics) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                onChange(!checked)
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = LumenTypography.bodyLarge, color = p.TextPrimary)
-            Text(subtitle, style = LumenTypography.labelSmall, color = p.TextMuted)
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = LumenTypography.bodyLarge, color = p.text)
+            Text(subtitle, style = LumenTypography.labelSmall, color = p.textFaint, lineHeight = 15.sp)
         }
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = p.Night,
-                checkedTrackColor = p.MoonGold,
-                uncheckedThumbColor = p.TextMuted,
-                uncheckedTrackColor = p.SurfaceRaised,
-            ),
+            colors = switchColors(),
         )
     }
 }
+
+@Composable
+private fun switchColors() = SwitchDefaults.colors(
+    checkedThumbColor = LocalPalette.current.onAccent,
+    checkedTrackColor = LocalPalette.current.accent,
+    checkedBorderColor = Color.Transparent,
+    uncheckedThumbColor = LocalPalette.current.textFaint,
+    uncheckedTrackColor = LocalPalette.current.raised,
+    uncheckedBorderColor = Color.Transparent,
+)
 
 @Composable
 private fun PillButton(label: String, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(p.SurfaceRaised)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-            ) { onClick() }
+            .clip(RoundedCornerShape(50))
+            .background(p.raised)
+            .bounceClick(onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(label, style = LumenTypography.bodyMedium, color = p.MoonGold)
+        Text(label, style = LumenTypography.bodyMedium, color = p.accent)
     }
 }
 
 @Composable
 private fun Divider() {
     val p = LocalPalette.current
-    Spacer(Modifier.height(12.dp))
-    Box(Modifier.fillMaxWidth().height(1.dp).background(p.Border.copy(alpha = 0.6f)))
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(14.dp))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.line.copy(alpha = 0.7f)))
+    Spacer(Modifier.height(14.dp))
 }
 
 private fun formatCache(stat: CacheStat?): String {

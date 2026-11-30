@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -115,7 +116,7 @@ fun DownloadRoute(onBack: () -> Unit = {}) {
     val vm: DownloadViewModel = viewModel()
     val p = LocalPalette.current
 
-    Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
+    Column(modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding()) {
         // 头部
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 10.dp),
@@ -125,7 +126,7 @@ fun DownloadRoute(onBack: () -> Unit = {}) {
                 Icon(
                     painter = painterResource(R.drawable.ic_lumen_back),
                     contentDescription = "返回",
-                    tint = p.TextPrimary,
+                    tint = p.text,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -133,12 +134,12 @@ fun DownloadRoute(onBack: () -> Unit = {}) {
                 Text(
                     "下载管理",
                     style = LumenTypography.titleLarge,
-                    color = p.TextPrimary,
+                    color = p.text,
                 )
                 Text(
                     "离线放映队列 · 共 ${vm.tasks.size} 项",
                     style = LumenTypography.labelSmall,
-                    color = p.TextMuted,
+                    color = p.textFaint,
                 )
             }
         }
@@ -187,12 +188,12 @@ private fun FilterChip(label: String, active: Boolean, p: com.moontv.app.ui.them
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(if (active) p.MoonGold else p.Surface)
-            .border(1.dp, if (active) p.MoonGold else p.Border, RoundedCornerShape(18.dp))
+            .background(if (active) p.accent else p.surface)
+            .border(1.dp, if (active) p.accent else p.line, RoundedCornerShape(18.dp))
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClick() }
             .padding(horizontal = 16.dp, vertical = 7.dp),
     ) {
-        Text(label, style = LumenTypography.labelMedium, color = if (active) p.Night else p.TextPrimary)
+        Text(label, style = LumenTypography.labelMedium, color = if (active) p.bg else p.text)
     }
 }
 
@@ -200,40 +201,40 @@ private fun FilterChip(label: String, active: Boolean, p: com.moontv.app.ui.them
 private fun DownloadCard(task: DownloadTaskInfo, vm: DownloadViewModel, p: com.moontv.app.ui.theme.LumenPalette) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(p.Surface).border(1.dp, p.Border, RoundedCornerShape(14.dp))
+            .background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp))
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${task.title} · ${task.episodeLabel}", style = LumenTypography.titleMedium,
-                    color = p.TextPrimary, maxLines = 1)
+                    color = p.text, maxLines = 1)
                 Spacer(Modifier.height(4.dp))
                 val statusColor = when (task.status) {
-                    DownloadStatus.COMPLETED -> p.Success
-                    DownloadStatus.FAILED -> p.Error
-                    DownloadStatus.DOWNLOADING -> p.MoonGold
-                    else -> p.TextMuted
+                    DownloadStatus.COMPLETED -> p.success
+                    DownloadStatus.FAILED -> p.error
+                    DownloadStatus.DOWNLOADING -> p.accent
+                    else -> p.textFaint
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(statusColor))
                     Spacer(Modifier.width(6.dp))
-                    Text("${statusText(task.status)} · ${task.progress.toInt()}%", style = LumenTypography.labelSmall, color = p.TextSecondary)
+                    Text("${statusText(task.status)} · ${task.progress.toInt()}%", style = LumenTypography.labelSmall, color = p.textDim)
                 }
             }
             // 操作按钮
             when (task.status) {
                 DownloadStatus.COMPLETED -> IconButton(onClick = { vm.delete(task) }) {
-                    Icon(painterResource(R.drawable.ic_lumen_delete), contentDescription = "删除", tint = p.Error, modifier = Modifier.size(20.dp))
+                    Icon(painterResource(R.drawable.ic_lumen_delete), contentDescription = "删除", tint = p.error, modifier = Modifier.size(20.dp))
                 }
                 DownloadStatus.DOWNLOADING, DownloadStatus.PENDING -> IconButton(onClick = { vm.cancel(task) }) {
-                    Icon(painterResource(R.drawable.ic_lumen_pause), contentDescription = "取消", tint = p.Amber, modifier = Modifier.size(20.dp))
+                    Icon(painterResource(R.drawable.ic_lumen_pause), contentDescription = "取消", tint = p.accent, modifier = Modifier.size(20.dp))
                 }
                 else -> {
                     IconButton(onClick = { vm.start(task) }) {
-                        Icon(painterResource(R.drawable.ic_lumen_play), contentDescription = "开始", tint = p.MoonGold, modifier = Modifier.size(20.dp))
+                        Icon(painterResource(R.drawable.ic_lumen_play), contentDescription = "开始", tint = p.accent, modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = { vm.delete(task) }) {
-                        Icon(painterResource(R.drawable.ic_lumen_delete), contentDescription = "删除", tint = p.Error, modifier = Modifier.size(20.dp))
+                        Icon(painterResource(R.drawable.ic_lumen_delete), contentDescription = "删除", tint = p.error, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -243,11 +244,11 @@ private fun DownloadCard(task: DownloadTaskInfo, vm: DownloadViewModel, p: com.m
         val errorText = task.error
         if (!errorText.isNullOrEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text(errorText, style = LumenTypography.labelSmall, color = p.Error, maxLines = 2)
+            Text(errorText, style = LumenTypography.labelSmall, color = p.error, maxLines = 2)
         }
         if (task.totalBytes > 0u) {
             Spacer(Modifier.height(6.dp))
-            Text("${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}", style = LumenTypography.labelSmall, color = p.TextMuted)
+            Text("${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}", style = LumenTypography.labelSmall, color = p.textFaint)
         }
     }
 }

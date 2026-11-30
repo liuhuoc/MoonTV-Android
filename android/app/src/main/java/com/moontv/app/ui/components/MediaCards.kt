@@ -113,7 +113,7 @@ fun PosterTile(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(12.dp))
-                .background(p.SurfaceRaised),
+                .background(p.raised),
         ) {
             if (!poster.isNullOrBlank()) {
                 AsyncImage(
@@ -127,7 +127,7 @@ fun PosterTile(
                     Text(
                         title.take(1),
                         style = LumenTypography.headlineMedium,
-                        color = p.TextMuted,
+                        color = p.textFaint,
                     )
                 }
             }
@@ -140,7 +140,7 @@ fun PosterTile(
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, p.Scrim.copy(alpha = 0.75f)),
+                            listOf(Color.Transparent, p.scrim.copy(alpha = 0.75f)),
                         ),
                     ),
             )
@@ -151,12 +151,12 @@ fun PosterTile(
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(p.Amber),
+                        .background(p.accent),
                 ) {
                     Text(
                         rate,
                         style = LumenTypography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        color = Color(0xFF1A1208),
+                        color = p.onAccent,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                     )
                 }
@@ -168,7 +168,7 @@ fun PosterTile(
                         .align(Alignment.BottomStart)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(p.Scrim),
+                        .background(p.scrim),
                 ) {
                     Text(
                         badge,
@@ -184,7 +184,7 @@ fun PosterTile(
         Text(
             title,
             style = LumenTypography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = p.TextPrimary,
+            color = p.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -193,7 +193,7 @@ fun PosterTile(
             Text(
                 subtitle,
                 style = LumenTypography.labelSmall,
-                color = p.TextMuted,
+                color = p.textFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -217,7 +217,7 @@ fun MediaListCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(p.Surface)
+            .background(p.surface)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -236,7 +236,7 @@ fun MediaListCard(
             Text(
                 item.title,
                 style = LumenTypography.titleSmall,
-                color = p.TextPrimary,
+                color = p.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -246,7 +246,7 @@ fun MediaListCard(
                 Text(
                     meta,
                     style = LumenTypography.labelSmall,
-                    color = p.TextSecondary,
+                    color = p.textDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -257,13 +257,13 @@ fun MediaListCard(
                     Modifier
                         .size(4.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(p.Success),
+                        .background(p.success),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     item.sourceName + if (item.alsoOn.isNotEmpty()) " · 另有${item.alsoOn.size}个源" else "",
                     style = LumenTypography.labelSmall,
-                    color = p.TextMuted,
+                    color = p.textFaint,
                 )
             }
         }
@@ -300,7 +300,7 @@ fun ContinueCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(12.dp))
-                .background(p.SurfaceRaised),
+                .background(p.raised),
         ) {
             if (!poster.isNullOrBlank()) {
                 AsyncImage(
@@ -315,7 +315,7 @@ fun ContinueCard(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, p.Scrim.copy(alpha = 0.8f)),
+                            listOf(Color.Transparent, p.scrim.copy(alpha = 0.8f)),
                         ),
                     ),
             )
@@ -341,7 +341,7 @@ fun ContinueCard(
                     modifier = Modifier
                         .fillMaxWidth(progress.coerceIn(0f, 1f))
                         .height(3.dp)
-                        .background(p.MoonGold),
+                        .background(p.accent),
                 )
             }
         }
@@ -349,7 +349,7 @@ fun ContinueCard(
         Text(
             title,
             style = LumenTypography.bodyMedium,
-            color = p.TextPrimary,
+            color = p.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -368,7 +368,7 @@ fun PosterBox(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(radius))
-            .background(p.SurfaceRaised),
+            .background(p.raised),
         contentAlignment = Alignment.Center,
     ) {
         if (!url.isNullOrBlank()) {
@@ -379,7 +379,7 @@ fun PosterBox(
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (placeholderText.isNotEmpty()) {
-            Text(placeholderText.take(1), style = LumenTypography.titleLarge, color = p.TextMuted)
+            Text(placeholderText.take(1), style = LumenTypography.titleLarge, color = p.textFaint)
         }
     }
 }

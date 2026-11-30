@@ -1,5 +1,10 @@
 package com.moontv.app.ui.home
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -9,11 +14,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -29,7 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,9 +51,10 @@ import com.moontv.app.core.AppContainer
 import com.moontv.app.ui.components.ContinueCard
 import com.moontv.app.ui.components.DoubanPosterCard
 import com.moontv.app.ui.theme.EmptyProjection
+import com.moontv.app.ui.theme.LumenSectionHeader
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
-import com.moontv.app.ui.theme.MoonPhaseLoading
+import com.moontv.app.ui.theme.bounceClick
 import com.moontv.core.DoubanRow
 import com.moontv.core.PlayRecord
 import kotlinx.coroutines.Dispatchers
@@ -100,13 +110,14 @@ fun HomeRoute(
     val vm: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val p = LocalPalette.current
 
-    Box(modifier = Modifier.fillMaxSize().background(p.Night)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.bg)
+            .statusBarsPadding(),
+    ) {
         when {
-            vm.loading && vm.rows.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    MoonPhaseLoading("正在挑选今晚的片子...")
-                }
-            }
+            vm.loading && vm.rows.isEmpty() -> HomeSkeleton()
 
             vm.rows.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -115,15 +126,15 @@ fun HomeRoute(
                             title = "推荐暂时没取到",
                             subtitle = vm.error ?: "检查一下网络，或稍后重试",
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(p.SurfaceRaised)
-                                .clickable { vm.load(force = true) }
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                                .clip(RoundedCornerShape(50))
+                                .background(p.raised)
+                                .bounceClick { vm.load(force = true) }
+                                .padding(horizontal = 22.dp, vertical = 10.dp),
                         ) {
-                            Text("重新加载", style = LumenTypography.bodyMedium, color = p.MoonGold)
+                            Text("重新加载", style = LumenTypography.bodyMedium, color = p.accent)
                         }
                     }
                 }
@@ -135,18 +146,22 @@ fun HomeRoute(
                         HomeTopBar(
                             refreshing = vm.refreshing,
                             onRefresh = { vm.load(force = true) },
-                            onOpenSearch = onOpenSearch,
+                            onOpenSearch = { onOpenSearch("") },
                         )
                     }
 
                     if (vm.continues.isNotEmpty()) {
                         item {
-                            SectionTitle("继续观看")
+                            LumenSectionHeader(
+                                title = "继续观看",
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                            Spacer(Modifier.height(10.dp))
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                             ) {
-                                items(vm.continues, key = { it.sourceKey + it.mediaId }) { rec ->
+                                items(vm.continues.take(12), key = { it.sourceKey + it.mediaId }) { rec ->
                                     val ratio = if (rec.durationMs > 0uL) {
                                         rec.positionMs.toFloat() / rec.durationMs.toFloat()
                                     } else 0f
@@ -159,30 +174,31 @@ fun HomeRoute(
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(18.dp))
+                            Spacer(Modifier.height(22.dp))
                         }
                     }
 
                     items(vm.rows, key = { it.key }) { row ->
                         Column {
-                            SectionTitle(row.title)
+                            LumenSectionHeader(title = row.title)
+                            Spacer(Modifier.height(10.dp))
                             LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(11.dp),
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                             ) {
                                 items(row.items, key = { row.key + it.id }) { item ->
                                     DoubanPosterCard(
                                         item = item,
-                                        width = 108.dp,
+                                        width = 106.dp,
                                         onClick = { onOpenSearch(item.title) },
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(20.dp))
+                            Spacer(Modifier.height(22.dp))
                         }
                     }
 
-                    item { Spacer(Modifier.height(24.dp)) }
+                    item { Spacer(Modifier.height(16.dp)) }
                 }
             }
         }
@@ -193,97 +209,156 @@ fun HomeRoute(
 private fun HomeTopBar(
     refreshing: Boolean,
     onRefresh: () -> Unit,
-    onOpenSearch: (String) -> Unit,
+    onOpenSearch: () -> Unit,
 ) {
     val p = LocalPalette.current
-    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)) {
+    val haptic = LocalHapticFeedback.current
+    // 刷新图标转一圈，作为「正在取数」的轻量反馈
+    val spin = if (refreshing) {
+        val transition = rememberInfiniteTransition(label = "refreshSpin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900)),
+            label = "angle",
+        )
+        angle
+    } else 0f
+
+    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        "流光",
-                        style = LumenTypography.headlineMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.ExtraBold),
-                        color = p.TextPrimary,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        "影院",
-                        style = LumenTypography.titleMedium,
-                        color = p.MoonGold,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-                }
-                Text("今晚看点什么", style = LumenTypography.bodyMedium, color = p.TextMuted)
+                Text(
+                    "流光影院",
+                    style = LumenTypography.headlineMedium.copy(
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = p.text,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text("今晚看点什么", style = LumenTypography.bodyMedium, color = p.textFaint)
             }
-            Icon(
-                painter = painterResource(R.drawable.ic_lumen_refresh),
-                contentDescription = "刷新推荐",
-                tint = if (refreshing) p.MoonGold else p.TextSecondary,
+            Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(p.SurfaceRaised)
-                    .clickable(enabled = !refreshing) { onRefresh() }
-                    .padding(9.dp),
-            )
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(19.dp))
+                    .background(p.raised)
+                    .bounceClick {
+                        if (!refreshing) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRefresh()
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_lumen_refresh),
+                    contentDescription = "换一批",
+                    tint = if (refreshing) p.accent else p.textDim,
+                    modifier = Modifier.size(17.dp).rotate(spin),
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
 
-        // 搜索入口：点击进入搜索页
+        // 搜索入口
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(p.Surface)
+                .clip(RoundedCornerShape(13.dp))
+                .background(p.surface)
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
-                ) { onOpenSearch("") }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                    onClick = onOpenSearch,
+                )
+                .padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_lumen_search),
                 contentDescription = null,
-                tint = p.TextMuted,
-                modifier = Modifier.size(18.dp),
+                tint = p.textFaint,
+                modifier = Modifier.size(17.dp),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 "搜索电影、剧集、演员",
                 style = LumenTypography.bodyMedium,
-                color = p.TextMuted,
+                color = p.textFaint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
         Spacer(Modifier.height(18.dp))
     }
 }
 
+/** 骨架屏：比转圈更接近真实布局，加载完成时不会「跳一下」 */
 @Composable
-private fun SectionTitle(title: String) {
+private fun HomeSkeleton() {
     val p = LocalPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(
+            tween(900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "alpha",
+    )
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(18.dp))
         Box(
             Modifier
-                .width(3.dp)
-                .height(15.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(
-                    Brush.verticalGradient(listOf(p.MoonGold, p.Amber)),
-                ),
+                .width(120.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(p.raised.copy(alpha = alpha)),
         )
-        Spacer(Modifier.width(9.dp))
-        Text(
-            title,
-            style = LumenTypography.titleMedium,
-            color = p.TextPrimary,
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier
+                .width(88.dp)
+                .height(12.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(p.raised.copy(alpha = alpha * 0.7f)),
         )
+        Spacer(Modifier.height(18.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(p.surface.copy(alpha = alpha)),
+        )
+        Spacer(Modifier.height(24.dp))
+        repeat(2) {
+            Box(
+                Modifier
+                    .width(96.dp)
+                    .height(15.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(p.raised.copy(alpha = alpha)),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                repeat(3) {
+                    Box(
+                        Modifier
+                            .width(106.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.raised.copy(alpha = alpha)),
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+        }
     }
-    Spacer(Modifier.height(10.dp))
 }

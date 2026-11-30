@@ -1,14 +1,22 @@
 package com.moontv.app.ui.player
 
+import android.content.Context
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +26,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -35,14 +44,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,17 +74,22 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.moontv.app.R
 import com.moontv.app.core.AppContainer
 import com.moontv.app.core.OrientationHelper
 import com.moontv.app.core.SettingsRepository
+import com.moontv.app.core.SystemBars
+import com.moontv.app.core.findActivity
 import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
 import com.moontv.app.ui.theme.MoonPhaseLoading
+import com.moontv.core.AdProbe
 import com.moontv.core.MediaDetail
 import com.moontv.core.PlaybackInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +97,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class PlayerViewModel(
     private val sourceKey: String,
@@ -91,13 +112,20 @@ class PlayerViewModel(
     private val _detail = MutableStateFlow<MediaDetail?>(null)
     val detail: StateFlow<MediaDetail?> = _detail.asStateFlow()
 
+    /** 片头广告探测结果（解析 m3u8 得到；识别不到时 introMs = 0） */
+    private val _probe = MutableStateFlow<AdProbe?>(null)
+    val probe: StateFlow<AdProbe?> = _probe.asStateFlow()
+
     var error by mutableStateOf<String?>(null)
         private set
     var resumePosition = 0L
         private set
     private var backupIndex = 0
+    private var probing = false
 
-    init { load() }
+    init {
+        load()
+    }
 
     private fun load() {
         viewModelScope.launch {
@@ -114,9 +142,25 @@ class PlayerViewModel(
                 backupIndex = 0
                 val info = client.resolvePlayback(d, lineIndex.toULong(), episodeIndex.toULong())
                 _playback.value = info
+                if (SettingsRepository.skipAd) ensureProbe()
             } catch (e: Exception) {
                 error = e.message ?: "解析播放地址失败"
             }
+        }
+    }
+
+    /** 需要时才探测，避免无谓的网络请求；同一集只探测一次 */
+    fun ensureProbe() {
+        if (probing || _probe.value != null) return
+        val info = _playback.value ?: return
+        probing = true
+        viewModelScope.launch {
+            _probe.value = try {
+                client.probeAd(info.url)
+            } catch (_: Exception) {
+                null
+            }
+            probing = false
         }
     }
 
@@ -127,6 +171,8 @@ class PlayerViewModel(
         if (idx >= info.backups.size) return false
         backupIndex = idx + 1
         _playback.value = info.copy(url = info.backups[idx])
+        _probe.value = null
+        probing = false
         return true
     }
 
@@ -139,7 +185,7 @@ class PlayerViewModel(
                         mediaId = mediaId,
                         sourceKey = sourceKey,
                         title = info.title,
-                        poster = null,
+                        poster = _detail.value?.poster,
                         episodeLabel = info.episodeLabel,
                         positionMs = positionMs.coerceAtLeast(0).toULong(),
                         durationMs = durationMs.coerceAtLeast(0).toULong(),
@@ -158,12 +204,18 @@ fun PlayerRoute(
     mediaId: String,
     lineIndex: Int,
     episodeIndex: Int,
+    dark: Boolean = true,
     onBack: () -> Unit,
     onSwitchEpisode: ((Int, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val configuration = LocalConfiguration.current
+    val activity = remember(context) { context.findActivity() }
+    val scope = rememberCoroutineScope()
+
     val vm: PlayerViewModel = viewModel(
+        key = "player-$sourceKey-$mediaId-$lineIndex-$episodeIndex",
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -172,13 +224,16 @@ fun PlayerRoute(
     )
     val playback by vm.playback.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
+    val probe by vm.probe.collectAsStateWithLifecycle()
 
     var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showEpisodes by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
 
-    var isLandscape by remember { mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) }
+    var isLandscape by remember {
+        mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+    }
 
     var decoder by remember { mutableStateOf(SettingsRepository.decoderMode) }
     var speed by remember { mutableStateOf(SettingsRepository.speed) }
@@ -187,6 +242,8 @@ fun PlayerRoute(
     var skipOutro by remember { mutableStateOf(SettingsRepository.skipOutroFor(sourceKey, mediaId)) }
     var skipAd by remember { mutableStateOf(SettingsRepository.skipAd) }
     val autoNext = remember { SettingsRepository.autoNext }
+    val immersive = remember { SettingsRepository.immersive }
+    val gesturesEnabled = remember { SettingsRepository.gestures }
 
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
@@ -194,6 +251,18 @@ fun PlayerRoute(
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
     var introApplied by remember(playback) { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    // 手势浮层
+    var seekPreviewMs by remember { mutableStateOf<Long?>(null) }
+    var gestureHint by remember { mutableStateOf<GestureHint?>(null) }
+    var boosting by remember { mutableStateOf(false) }
+    var lastTapAt by remember { mutableStateOf(0L) }
+    var lastTapPos by remember { mutableStateOf(Offset.Zero) }
+    var singleTapJob by remember { mutableStateOf<Job?>(null) }
+
+    var probeIntroMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(probe) { probeIntroMs = probe?.introMs?.toLong() ?: 0L }
 
     // 首次进入自动横屏
     LaunchedEffect(Unit) {
@@ -201,6 +270,7 @@ fun PlayerRoute(
             OrientationHelper.landscape()
             isLandscape = true
         }
+        view.keepScreenOn = true
     }
 
     // 构建播放器：不使用 PlayerView 自带控制器，所有控件自绘
@@ -249,8 +319,7 @@ fun PlayerRoute(
                         }
                         if (state == Player.STATE_ENDED) {
                             if (autoNext && onSwitchEpisode != null) {
-                                val d = vm.detail.value
-                                val line = d?.playLines?.getOrNull(lineIndex)
+                                val line = vm.detail.value?.playLines?.getOrNull(lineIndex)
                                 val next = episodeIndex + 1
                                 if (line != null && next < line.episodes.size) {
                                     onSwitchEpisode(lineIndex, next)
@@ -272,6 +341,13 @@ fun PlayerRoute(
         }
     }
 
+    // 系统栏：控制层隐藏时进入真沉浸（小米的手势小横条一起消失）
+    val wantImmersive = immersive && !controlsVisible && !showEpisodes && !showSettings
+    LaunchedEffect(wantImmersive, dark) {
+        val act = activity ?: return@LaunchedEffect
+        if (wantImmersive) SystemBars.immersive(act) else SystemBars.show(act, dark)
+    }
+
     // 进度轮询 + 片头片尾 / 广告跳过
     LaunchedEffect(exoPlayer) {
         while (isActive) {
@@ -282,12 +358,18 @@ fun PlayerRoute(
                 }
                 if (player.duration > 0) durationMs = player.duration
 
-                val introSeconds = if (skipAd && skipIntro == 0) 45 else skipIntro
-                val introMs = introSeconds * 1000L
-                if (!introApplied && introMs > 0 && player.currentPosition < introMs && player.duration > introMs) {
+                // 片头：手动设置的秒数优先；否则用探测到的广告结束点
+                val introMs = if (skipIntro > 0) skipIntro * 1000L else if (skipAd) probeIntroMs else 0L
+                val ready = player.duration > 0 && player.duration > introMs
+                if (!introApplied && introMs > 0 && ready &&
+                    player.currentPosition < introMs && vm.resumePosition < introMs
+                ) {
                     player.seekTo(introMs)
                     introApplied = true
-                } else if (player.currentPosition >= introMs) {
+                    if (skipIntro == 0) {
+                        notice = "已智能跳过 ${introMs / 1000} 秒片头广告"
+                    }
+                } else if (introMs > 0 && player.currentPosition >= introMs) {
                     introApplied = true
                 }
 
@@ -295,8 +377,7 @@ fun PlayerRoute(
                     val remain = player.duration - player.currentPosition
                     if (remain in 1..(skipOutro * 1000L)) {
                         if (autoNext && onSwitchEpisode != null) {
-                            val d = vm.detail.value
-                            val line = d?.playLines?.getOrNull(lineIndex)
+                            val line = vm.detail.value?.playLines?.getOrNull(lineIndex)
                             val next = episodeIndex + 1
                             if (line != null && next < line.episodes.size) {
                                 onSwitchEpisode(lineIndex, next)
@@ -312,8 +393,24 @@ fun PlayerRoute(
         }
     }
 
+    // 提示条自动消失
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(3600)
+            notice = null
+        }
+    }
+
+    // 手势浮层自动消失
+    LaunchedEffect(gestureHint) {
+        if (gestureHint != null) {
+            delay(900)
+            gestureHint = null
+        }
+    }
+
     // 控制层 4 秒后自动隐藏
-    LaunchedEffect(controlsVisible) {
+    LaunchedEffect(controlsVisible, showEpisodes, showSettings) {
         if (controlsVisible && !showEpisodes && !showSettings) {
             delay(4000)
             controlsVisible = false
@@ -330,20 +427,56 @@ fun PlayerRoute(
 
     DisposableEffect(Unit) {
         onDispose {
+            view.keepScreenOn = false
             exoPlayer?.let { player ->
                 vm.saveProgress(player.currentPosition, player.duration)
                 player.release()
             }
+            // 恢复系统亮度，避免退出播放页后屏幕一直偏暗
+            activity?.window?.let { w ->
+                w.attributes = w.attributes.apply { screenBrightness = -1f }
+            }
+            activity?.let { SystemBars.show(it, dark) }
             OrientationHelper.auto()
         }
     }
 
     val p = LocalPalette.current
+    val introMsForPill = when {
+        skipIntro > 0 -> skipIntro * 1000L
+        skipAd -> probeIntroMs
+        else -> 0L
+    }
+
+    /** 单击延时 260ms 等待第二次点击，避免双击时控制层先闪一下 */
+    fun handleTap(at: Offset) {
+        val now = System.currentTimeMillis()
+        if (now - lastTapAt < 260 && abs(at.x - lastTapPos.x) < 140f) {
+            singleTapJob?.cancel()
+            lastTapAt = 0
+            val player = exoPlayer ?: return
+            val jump = 10_000L
+            if (at.x < view.width / 2f) {
+                player.seekTo((player.currentPosition - jump).coerceAtLeast(0))
+                notice = "快退 10 秒"
+            } else {
+                player.seekTo(player.currentPosition + jump)
+                notice = "快进 10 秒"
+            }
+        } else {
+            lastTapAt = now
+            lastTapPos = at
+            singleTapJob = scope.launch {
+                delay(260)
+                if (!showEpisodes && !showSettings) controlsVisible = !controlsVisible
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         when {
             vm.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(vm.error ?: "播放失败", color = p.Error, style = LumenTypography.bodyMedium)
+                Text(vm.error ?: "播放失败", color = p.error, style = LumenTypography.bodyMedium)
             }
 
             playback == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -356,62 +489,243 @@ fun PlayerRoute(
                         PlayerView(ctx).apply {
                             useController = false
                             setBackgroundColor(android.graphics.Color.BLACK)
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
                         }
                     },
-                    update = { view -> view.player = exoPlayer },
+                    update = { v -> v.player = exoPlayer },
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // 点击画面切换控制层
+                // 手势层：单击切控制层 / 双击快进快退 / 左右滑进度 / 上下滑亮度音量 / 长按 3 倍速
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                        ) {
-                            if (!showEpisodes && !showSettings) controlsVisible = !controlsVisible
+                        .pointerInput(gesturesEnabled) {
+                            if (!gesturesEnabled) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var moved = 0f
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        val d = change.positionChange()
+                                        moved += abs(d.x) + abs(d.y)
+                                        if (!change.pressed) break
+                                    }
+                                    if (moved < viewConfiguration.touchSlop * 2) handleTap(down.position)
+                                }
+                                return@pointerInput
+                            }
+
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val start = down.position
+                                val startTime = System.currentTimeMillis()
+                                var dx = 0f
+                                var dy = 0f
+                                var mode = 0 // 0 未定 1 横向 2 纵向
+                                var longPressed = false
+                                val startPosMs = exoPlayer?.currentPosition ?: 0L
+                                val startBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
+                                var seekDeltaMs = 0L
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        if (!longPressed && mode == 0 &&
+                                            abs(dx) < viewConfiguration.touchSlop &&
+                                            abs(dy) < viewConfiguration.touchSlop
+                                        ) {
+                                            handleTap(start)
+                                        } else if (mode == 1) {
+                                            dragging = false
+                                            seekPreviewMs = null
+                                            exoPlayer?.seekTo((startPosMs + seekDeltaMs).coerceAtLeast(0))
+                                        }
+                                        if (longPressed) {
+                                            boosting = false
+                                            exoPlayer?.setPlaybackSpeed(speed)
+                                        }
+                                        break
+                                    }
+
+                                    dx = change.position.x - start.x
+                                    dy = change.position.y - start.y
+
+                                    if (mode == 0 && (abs(dx) > viewConfiguration.touchSlop ||
+                                                abs(dy) > viewConfiguration.touchSlop)
+                                    ) {
+                                        mode = if (abs(dx) > abs(dy)) 1 else 2
+                                    }
+
+                                    if (mode == 0 && !longPressed &&
+                                        System.currentTimeMillis() - startTime > 420
+                                    ) {
+                                        longPressed = true
+                                        boosting = true
+                                        exoPlayer?.setPlaybackSpeed(3f)
+                                        change.consume()
+                                    }
+
+                                    if (mode == 1) {
+                                        change.consume()
+                                        val dur = exoPlayer?.duration?.takeIf { it > 0 } ?: 90_000L
+                                        val span = (size.width * 0.9f).coerceAtLeast(1f)
+                                        seekDeltaMs = ((dx / span) * dur).toLong()
+                                        dragging = true
+                                        seekPreviewMs = (startPosMs + seekDeltaMs).coerceIn(0, dur)
+                                    } else if (mode == 2) {
+                                        change.consume()
+                                        val step = -dy / (size.height * 0.8f)
+                                        if (start.x < size.width / 2f) {
+                                            val cur = if (startBrightness < 0f) 0.5f else startBrightness
+                                            val next = (cur + step).coerceIn(0.02f, 1f)
+                                            activity?.window?.let { w ->
+                                                w.attributes = w.attributes.apply { screenBrightness = next }
+                                            }
+                                            gestureHint = GestureHint.Brightness(next)
+                                        } else {
+                                            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                            val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                            val next = (cur + step * max).roundToInt().coerceIn(0, max)
+                                            if (next != cur) {
+                                                am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+                                            }
+                                            gestureHint = GestureHint.Volume(next.toFloat() / max)
+                                        }
+                                    }
+                                }
+                            }
                         },
                 )
 
+                // 手势 HUD：快进预览 / 亮度音量 / 长按倍速
+                AnimatedVisibility(
+                    visible = seekPreviewMs != null || gestureHint != null || boosting,
+                    enter = fadeIn(tween(120)),
+                    exit = fadeOut(tween(160)),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        when {
+                            boosting -> HudBox {
+                                Text("3x 倍速中", style = LumenTypography.titleMedium, color = Color.White)
+                            }
+
+                            seekPreviewMs != null -> HudBox {
+                                Text(
+                                    formatTime(seekPreviewMs ?: 0) + " / " + formatTime(durationMs),
+                                    style = LumenTypography.titleMedium,
+                                    color = Color.White,
+                                )
+                            }
+
+                            else -> {
+                                val hint = gestureHint
+                                val label = when (hint) {
+                                    is GestureHint.Brightness -> "亮度 ${(hint.value * 100).roundToInt()}%"
+                                    is GestureHint.Volume -> "音量 ${(hint.value * 100).roundToInt()}%"
+                                    else -> ""
+                                }
+                                HudBox {
+                                    Text(label, style = LumenTypography.titleMedium, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 广告/快进提示
+                AnimatedVisibility(
+                    visible = notice != null,
+                    enter = fadeIn(tween(160)) + slideInVertically { -it / 3 },
+                    exit = fadeOut(tween(200)),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 58.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(notice.orEmpty(), style = LumenTypography.labelMedium, color = Color.White)
+                    }
+                }
+
+                // 跳过片头：只在回拖到片头范围内时出现
+                AnimatedVisibility(
+                    visible = introMsForPill > 0 && positionMs < introMsForPill && !dragging,
+                    enter = fadeIn(tween(160)),
+                    exit = fadeOut(tween(160)),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 108.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.58f))
+                            .clickable {
+                                exoPlayer?.seekTo(introMsForPill)
+                                introApplied = true
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            "跳过片头 ${introMsForPill / 1000}s",
+                            style = LumenTypography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = controlsVisible,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.62f),
-                                    0.28f to Color.Transparent,
-                                    0.66f to Color.Transparent,
-                                    1f to Color.Black.copy(alpha = 0.82f),
+                                    0f to Color.Black.copy(alpha = 0.6f),
+                                    0.3f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    1f to Color.Black.copy(alpha = 0.86f),
                                 ),
                             ),
                     ) {
-                        Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+                        Column(modifier = Modifier.fillMaxSize()) {
                             // 顶部：返回 + 标题
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_lumen_back),
-                                    contentDescription = "返回",
-                                    tint = Color.White,
+                                Box(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(RoundedCornerShape(20.dp))
-                                        .clickable { onBack() }
-                                        .padding(9.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
+                                        .clickable { onBack() },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_lumen_back),
+                                        contentDescription = "返回",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         playback?.title.orEmpty(),
@@ -422,51 +736,75 @@ fun PlayerRoute(
                                     )
                                     val label = playback?.episodeLabel.orEmpty()
                                     if (label.isNotEmpty()) {
-                                        Text(label, style = LumenTypography.labelSmall, color = Color.White.copy(alpha = 0.72f))
+                                        Text(
+                                            label,
+                                            style = LumenTypography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.7f),
+                                        )
                                     }
                                 }
                             }
 
                             Spacer(Modifier.weight(1f))
 
-                            // 中央播放/暂停
+                            // 中央：上一集 / 播放暂停 / 下一集
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    painter = painterResource(
-                                        if (playing) R.drawable.ic_lumen_pause else R.drawable.ic_lumen_play,
-                                    ),
-                                    contentDescription = if (playing) "暂停" else "播放",
-                                    tint = Color.White,
+                                val line = detail?.playLines?.getOrNull(lineIndex)
+                                val hasPrev = episodeIndex > 0
+                                val hasNext = line != null && episodeIndex + 1 < line.episodes.size
+                                if (hasPrev && onSwitchEpisode != null) {
+                                    CenterIcon(R.drawable.ic_lumen_prev) { onSwitchEpisode(lineIndex, episodeIndex - 1) }
+                                    Spacer(Modifier.width(26.dp))
+                                }
+                                Box(
                                     modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(RoundedCornerShape(32.dp))
-                                        .background(Color.Black.copy(alpha = 0.35f))
+                                        .size(62.dp)
+                                        .clip(RoundedCornerShape(31.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
                                         .clickable {
-                                            exoPlayer?.let {
-                                                if (it.isPlaying) it.pause() else it.play()
-                                            }
-                                        }
-                                        .padding(18.dp),
-                                )
+                                            exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (playing) R.drawable.ic_lumen_pause else R.drawable.ic_lumen_play,
+                                        ),
+                                        contentDescription = if (playing) "暂停" else "播放",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
+                                if (hasNext && onSwitchEpisode != null) {
+                                    Spacer(Modifier.width(26.dp))
+                                    CenterIcon(R.drawable.ic_lumen_next) { onSwitchEpisode(lineIndex, episodeIndex + 1) }
+                                }
                             }
 
                             Spacer(Modifier.weight(1f))
 
                             // 底部控制条
-                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                            ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         formatTime(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
                                         style = LumenTypography.labelSmall.copy(fontSize = 11.sp),
-                                        color = Color.White.copy(alpha = 0.85f),
+                                        color = Color.White.copy(alpha = 0.86f),
                                     )
                                     Slider(
                                         value = if (dragging) dragFraction else {
-                                            if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+                                            if (durationMs > 0) {
+                                                (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                                            } else 0f
                                         },
                                         onValueChange = {
                                             dragging = true
@@ -479,39 +817,37 @@ fun PlayerRoute(
                                             dragging = false
                                         },
                                         colors = SliderDefaults.colors(
-                                            thumbColor = p.MoonGold,
-                                            activeTrackColor = p.MoonGold,
-                                            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                                            thumbColor = p.accent,
+                                            activeTrackColor = p.accent,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.26f),
                                         ),
                                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                                     )
                                     Text(
                                         formatTime(durationMs),
                                         style = LumenTypography.labelSmall.copy(fontSize = 11.sp),
-                                        color = Color.White.copy(alpha = 0.85f),
+                                        color = Color.White.copy(alpha = 0.86f),
                                     )
                                 }
 
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    PlayerTextButton(
-                                        text = if (speed == 1.0f) "倍速" else "${trimSpeed(speed)}x",
-                                        onClick = {
-                                            val next = nextSpeed(speed)
-                                            speed = next
-                                            exoPlayer?.setPlaybackSpeed(next)
-                                            SettingsRepository.speed = next
-                                        },
-                                    )
+                                    PlayerChip(if (speed == 1.0f) "倍速" else "${trimSpeed(speed)}x") {
+                                        val next = nextSpeed(speed)
+                                        speed = next
+                                        exoPlayer?.setPlaybackSpeed(next)
+                                        SettingsRepository.speed = next
+                                    }
                                     if (detail != null && onSwitchEpisode != null) {
-                                        PlayerTextButton("选集") {
+                                        PlayerChip("选集") {
                                             showEpisodes = true
                                             controlsVisible = true
                                         }
                                     }
-                                    PlayerTextButton("播放设置") {
+                                    PlayerChip("播放设置") {
                                         showSettings = true
                                         controlsVisible = true
                                     }
@@ -526,6 +862,7 @@ fun PlayerRoute(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(RoundedCornerShape(19.dp))
+                                            .background(Color.White.copy(alpha = 0.12f))
                                             .clickable {
                                                 if (isLandscape) {
                                                     OrientationHelper.portrait()
@@ -574,7 +911,17 @@ fun PlayerRoute(
                         onSkipIntro = {
                             skipIntro = it
                             SettingsRepository.setSkipIntroFor(sourceKey, mediaId, it)
-                            if (it > 0) exoPlayer?.seekTo(it * 1000L)
+                            if (it > 0) {
+                                exoPlayer?.seekTo(it * 1000L)
+                                introApplied = true
+                            }
+                        },
+                        onUseCurrentAsIntro = {
+                            val sec = ((exoPlayer?.currentPosition ?: 0L) / 1000L).toInt().coerceIn(0, 600)
+                            skipIntro = sec
+                            SettingsRepository.setSkipIntroFor(sourceKey, mediaId, sec)
+                            introApplied = true
+                            Toast.makeText(context, "已记住片头 $sec 秒", Toast.LENGTH_SHORT).show()
                         },
                         skipOutro = skipOutro,
                         onSkipOutro = {
@@ -585,7 +932,10 @@ fun PlayerRoute(
                         onSkipAd = {
                             skipAd = it
                             SettingsRepository.skipAd = it
+                            if (it) vm.ensureProbe()
                         },
+                        probe = probe,
+                        probeIntroMs = probeIntroMs,
                         onClose = { showSettings = false },
                     )
                 }
@@ -594,17 +944,54 @@ fun PlayerRoute(
     }
 }
 
+private sealed class GestureHint {
+    data class Brightness(val value: Float) : GestureHint()
+    data class Volume(val value: Float) : GestureHint()
+}
+
 @Composable
-private fun PlayerTextButton(text: String, onClick: () -> Unit) {
+private fun HudBox(content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
-            .padding(end = 6.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.13f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.58f))
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+@Composable
+private fun CenterIcon(icon: Int, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = LumenTypography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 0.sp), color = Color.White)
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlayerChip(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text,
+            style = LumenTypography.labelMedium.copy(fontSize = 11.5.sp),
+            color = Color.White,
+        )
     }
 }
 
@@ -621,49 +1008,63 @@ private fun EpisodeSheet(
     var line by remember { mutableStateOf(currentLine) }
     val episodes = detail.playLines.getOrNull(line)?.episodes ?: emptyList()
 
-    Box(modifier = Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() }) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() },
+    ) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = 360.dp)
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                .background(p.Surface)
+                .heightIn(max = 420.dp)
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(p.surface)
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
-                .padding(16.dp),
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(p.line),
+            )
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("选集", style = LumenTypography.titleMedium, color = p.TextPrimary, modifier = Modifier.weight(1f))
-                Text(
-                    "共 ${episodes.size} 集",
-                    style = LumenTypography.labelSmall,
-                    color = p.TextMuted,
-                )
+                Text("选集", style = LumenTypography.titleMedium, color = p.text, modifier = Modifier.weight(1f))
+                Text("共 ${episodes.size} 集", style = LumenTypography.labelSmall, color = p.textFaint)
             }
 
             if (detail.playLines.size > 1) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     detail.playLines.forEachIndexed { idx, l ->
                         val active = idx == line
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) p.MoonGold else p.SurfaceRaised)
-                                .clickable { line = idx }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (active) p.accentWash else p.raised)
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ) { line = idx }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                         ) {
                             Text(
                                 l.name,
-                                style = LumenTypography.labelSmall,
-                                color = if (active) p.Night else p.TextSecondary,
+                                style = LumenTypography.labelMedium,
+                                color = if (active) p.accent else p.textDim,
                             )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
@@ -675,16 +1076,16 @@ private fun EpisodeSheet(
                     val active = idx == currentEpisode && line == currentLine
                     Box(
                         modifier = Modifier
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) p.MoonGold else p.SurfaceRaised)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) p.accentWash else p.raised)
                             .clickable { onSelect(line, idx) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             episodes[idx].label,
                             style = LumenTypography.bodyMedium.copy(fontSize = 12.sp),
-                            color = if (active) p.Night else p.TextPrimary,
+                            color = if (active) p.accent else p.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 4.dp),
@@ -696,7 +1097,7 @@ private fun EpisodeSheet(
     }
 }
 
-/** 播放设置面板：解码 / 倍速 / 片头片尾 / 跳广告，全部中文 */
+/** 播放设置面板：解码 / 倍速 / 片头片尾 / 智能跳过广告，全部中文 */
 @Composable
 private fun PlayerSettingsSheet(
     decoder: Int,
@@ -705,32 +1106,52 @@ private fun PlayerSettingsSheet(
     onSpeed: (Float) -> Unit,
     skipIntro: Int,
     onSkipIntro: (Int) -> Unit,
+    onUseCurrentAsIntro: () -> Unit,
     skipOutro: Int,
     onSkipOutro: (Int) -> Unit,
     skipAd: Boolean,
     onSkipAd: (Boolean) -> Unit,
+    probe: AdProbe?,
+    probeIntroMs: Long,
     onClose: () -> Unit,
 ) {
     val p = LocalPalette.current
 
-    Box(modifier = Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() }) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() },
+    ) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                .background(p.Surface)
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(p.surface)
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
-                .padding(16.dp),
+                .navigationBarsPadding()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Text("播放设置", style = LumenTypography.titleMedium, color = p.TextPrimary)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(p.line),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("播放设置", style = LumenTypography.titleMedium, color = p.text)
             Text(
                 "片头片尾按这部影片单独记忆",
                 style = LumenTypography.labelSmall,
-                color = p.TextMuted,
+                color = p.textFaint,
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
 
             SheetLabel("解码方式")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -745,21 +1166,30 @@ private fun PlayerSettingsSheet(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             SheetLabel("播放倍速")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { s ->
-                    SheetChip(if (s == 1.0f) "1x" else "${trimSpeed(s)}x", speed == s, Modifier.weight(1f)) {
-                        onSpeed(s)
-                    }
+                    SheetChip(trimSpeed(s) + "x", speed == s, Modifier.weight(1f)) { onSpeed(s) }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            SheetLabel("跳过片头（秒）")
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SheetLabel("跳过片头（秒）", Modifier.weight(1f))
+                Text(
+                    "用当前进度",
+                    style = LumenTypography.labelMedium,
+                    color = p.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onUseCurrentAsIntro() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0, 15, 30, 60, 90).forEach { s ->
-                    SheetChip(if (s == 0) "不跳过" else "$s", skipIntro == s, Modifier.weight(1f)) {
+                    SheetChip(if (s == 0) "不跳" else "$s", skipIntro == s, Modifier.weight(1f)) {
                         onSkipIntro(s)
                     }
                 }
@@ -769,47 +1199,59 @@ private fun PlayerSettingsSheet(
             SheetLabel("跳过片尾（秒）")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0, 15, 30, 60, 90).forEach { s ->
-                    SheetChip(if (s == 0) "不跳过" else "$s", skipOutro == s, Modifier.weight(1f)) {
+                    SheetChip(if (s == 0) "不跳" else "$s", skipOutro == s, Modifier.weight(1f)) {
                         onSkipOutro(s)
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("智能跳过广告", style = LumenTypography.bodyLarge, color = p.TextPrimary)
-                    Text("片头有广告时自动越过约 45 秒", style = LumenTypography.labelSmall, color = p.TextMuted)
+                    Text("智能跳过广告", style = LumenTypography.bodyLarge, color = p.text)
+                    Text(
+                        when {
+                            !skipAd -> "开启后解析 m3u8 分片，识别到贴片广告才跳"
+                            probe == null -> "正在分析本集播放列表…"
+                            probeIntroMs > 0 -> probe.note + "（约 ${probeIntroMs / 1000} 秒）"
+                            probe.method == "error" -> probe.note
+                            else -> "本集未识别到片头广告，不会乱跳"
+                        },
+                        style = LumenTypography.labelSmall,
+                        color = p.textFaint,
+                        lineHeight = 15.sp,
+                    )
                 }
-                SheetChip(if (skipAd) "已开启" else "已关闭", skipAd, Modifier.width(76.dp)) {
+                Spacer(Modifier.width(12.dp))
+                SheetChip(if (skipAd) "已开启" else "已关闭", skipAd, Modifier.width(80.dp)) {
                     onSkipAd(!skipAd)
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(p.SurfaceRaised)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(p.raised)
                     .clickable { onClose() }
-                    .padding(vertical = 11.dp),
+                    .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("完成", style = LumenTypography.bodyLarge, color = p.TextPrimary)
+                Text("完成", style = LumenTypography.bodyLarge, color = p.text)
             }
         }
     }
 }
 
 @Composable
-private fun SheetLabel(text: String) {
+private fun SheetLabel(text: String, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Text(
         text,
-        style = LumenTypography.labelSmall.copy(letterSpacing = 0.5.sp),
-        color = p.TextMuted,
-        modifier = Modifier.padding(bottom = 8.dp),
+        style = LumenTypography.labelMedium,
+        color = p.textFaint,
+        modifier = modifier.padding(bottom = 8.dp),
     )
 }
 
@@ -823,10 +1265,13 @@ private fun SheetChip(
     val p = LocalPalette.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) p.MoonGold else p.SurfaceRaised)
-            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClick() }
-            .padding(vertical = 8.dp),
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (active) p.accentWash else p.raised)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            ) { onClick() }
+            .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -835,7 +1280,7 @@ private fun SheetChip(
                 fontSize = 12.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = if (active) p.Night else p.TextSecondary,
+            color = if (active) p.accent else p.textDim,
         )
     }
 }
@@ -858,6 +1303,6 @@ private fun trimSpeed(value: Float): String =
 
 private fun nextSpeed(current: Float): Float {
     val list = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-    val idx = list.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }
+    val idx = list.indexOfFirst { abs(it - current) < 0.01f }
     return list[(idx + 1).mod(list.size)]
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -156,21 +157,21 @@ fun CategoryRoute(
     )
     val p = LocalPalette.current
 
-    Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
+    Column(modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "分类",
-                style = LumenTypography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = p.TextPrimary,
+                style = LumenTypography.headlineMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                color = p.text,
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 "按类型挑片",
                 style = LumenTypography.bodyMedium,
-                color = p.TextMuted,
+                color = p.textFaint,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
@@ -188,7 +189,7 @@ fun CategoryRoute(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(9.dp))
-                            .background(if (active) p.MoonGold else p.Surface)
+                            .background(if (active) p.accentWash else p.surface)
                             .clickable(
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -202,7 +203,7 @@ fun CategoryRoute(
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 fontSize = 13.sp,
                             ),
-                            color = if (active) p.Night else p.TextSecondary,
+                            color = if (active) p.accent else p.textDim,
                         )
                     }
                 }
@@ -229,11 +230,11 @@ fun CategoryRoute(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(p.SurfaceRaised)
+                                    .background(p.raised)
                                     .clickable { vm.retry() }
                                     .padding(horizontal = 18.dp, vertical = 9.dp),
                             ) {
-                                Text("重试", style = LumenTypography.bodyMedium, color = p.MoonGold)
+                                Text("重试", style = LumenTypography.bodyMedium, color = p.accent)
                             }
                         }
                     }

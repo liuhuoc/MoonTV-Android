@@ -26,6 +26,9 @@ object SettingsRepository {
     private const val KEY_SPEED = "player_speed"
     private const val KEY_FULLSCREEN = "player_fullscreen"
     private const val KEY_AUTO_NEXT = "player_auto_next"
+    private const val KEY_IMMERSIVE = "player_immersive"
+    private const val KEY_GESTURES = "player_gestures"
+    private const val KEY_HAPTICS = "ui_haptics"
     private const val KEY_CACHE_MINUTES = "category_cache_minutes"
     private const val KEY_DL_CONCURRENCY = "download_concurrency"
     private const val KEY_DL_THREADS = "download_threads"
@@ -95,6 +98,21 @@ object SettingsRepository {
     var autoNext: Boolean
         get() = getBool(KEY_AUTO_NEXT, true)
         set(value) = putBool(KEY_AUTO_NEXT, value)
+
+    /** 播放时隐藏状态栏与手势导航条（真沉浸） */
+    var immersive: Boolean
+        get() = getBool(KEY_IMMERSIVE, true)
+        set(value) = putBool(KEY_IMMERSIVE, value)
+
+    /** 播放页手势：左右滑进度、上下滑亮度/音量、长按倍速 */
+    var gestures: Boolean
+        get() = getBool(KEY_GESTURES, true)
+        set(value) = putBool(KEY_GESTURES, value)
+
+    /** 全局轻触反馈（小米的 X 轴线性马达效果明显） */
+    var haptics: Boolean
+        get() = getBool(KEY_HAPTICS, true)
+        set(value) = putBool(KEY_HAPTICS, value)
 
     // ---- 按影片记忆的片头片尾 ----
 

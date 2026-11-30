@@ -63,6 +63,23 @@ pub struct DoubanRow {
     pub items: Vec<DoubanItem>,
 }
 
+/// 片头广告探测结果（解析 m3u8 得到，供播放器决定跳过多少）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct AdProbe {
+    /// 建议跳到的位置（毫秒）；0 表示未识别到片头广告
+    pub intro_ms: u64,
+    /// 识别出的广告时长（毫秒）
+    pub ad_ms: u64,
+    /// 识别方式：cue / discontinuity / short-segments / none / error / skip
+    pub method: String,
+    /// 播放列表切片数
+    pub segments: u32,
+    /// 播放列表总时长（毫秒）
+    pub total_ms: u64,
+    /// 给用户看的中文说明
+    pub note: String,
+}
+
 /// 本地缓存用量
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct CacheStat {

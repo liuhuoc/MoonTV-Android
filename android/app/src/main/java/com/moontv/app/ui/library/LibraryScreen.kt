@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -38,6 +39,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -120,22 +122,22 @@ fun LibraryRoute(onOpenDetail: (String, String) -> Unit) {
     val p = LocalPalette.current
     var tab by remember { mutableStateOf(0) } // 0=历史 1=收藏
 
-    Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
+    Column(modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "片库",
-                style = LumenTypography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = p.TextPrimary,
+                style = LumenTypography.headlineMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                color = p.text,
                 modifier = Modifier.weight(1f),
             )
             if (tab == 0 && vm.records.isNotEmpty()) {
                 Text(
                     "清空历史",
                     style = LumenTypography.bodyMedium,
-                    color = p.TextMuted,
+                    color = p.textFaint,
                     modifier = Modifier.clickable { vm.clearRecords() },
                 )
             }
@@ -149,7 +151,7 @@ fun LibraryRoute(onOpenDetail: (String, String) -> Unit) {
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(11.dp))
-                .background(p.Surface)
+                .background(p.surface)
                 .padding(3.dp),
         ) {
             SegmentTab("观看历史", tab == 0, Modifier.weight(1f)) { tab = 0 }
@@ -218,7 +220,7 @@ fun LibraryRoute(onOpenDetail: (String, String) -> Unit) {
                                             .padding(6.dp)
                                             .size(24.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(p.Scrim)
+                                            .background(p.scrim)
                                             .clickable { vm.removeFavorite(fav) },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -234,7 +236,7 @@ fun LibraryRoute(onOpenDetail: (String, String) -> Unit) {
                                 Text(
                                     fav.title,
                                     style = LumenTypography.bodyMedium,
-                                    color = p.TextPrimary,
+                                    color = p.text,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clickable {
@@ -261,7 +263,7 @@ private fun SegmentTab(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(if (active) p.SurfaceRaised else Color.Transparent)
+            .background(if (active) p.accentWash else Color.Transparent)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -274,7 +276,7 @@ private fun SegmentTab(
             style = LumenTypography.bodyMedium.copy(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = if (active) p.TextPrimary else p.TextMuted,
+            color = if (active) p.accent else p.textFaint,
         )
     }
 }
@@ -294,7 +296,7 @@ private fun HistoryRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(p.Surface)
+            .background(p.surface)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -307,7 +309,7 @@ private fun HistoryRow(
                 .width(124.dp)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(9.dp))
-                .background(p.SurfaceRaised),
+                .background(p.raised),
         ) {
             if (!rec.poster.isNullOrBlank()) {
                 AsyncImage(
@@ -328,7 +330,7 @@ private fun HistoryRow(
                     modifier = Modifier
                         .fillMaxWidth(ratio)
                         .height(3.dp)
-                        .background(p.MoonGold),
+                        .background(p.accent),
                 )
             }
         }
@@ -337,7 +339,7 @@ private fun HistoryRow(
             Text(
                 rec.title,
                 style = LumenTypography.titleSmall,
-                color = p.TextPrimary,
+                color = p.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -345,7 +347,7 @@ private fun HistoryRow(
             Text(
                 rec.episodeLabel.ifEmpty { "上次看到" },
                 style = LumenTypography.bodyMedium,
-                color = p.TextSecondary,
+                color = p.textDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -353,7 +355,7 @@ private fun HistoryRow(
             Text(
                 "已看 ${(ratio * 100).toInt()}%",
                 style = LumenTypography.labelSmall,
-                color = p.MoonGold,
+                color = p.accent,
             )
         }
         Box(
@@ -366,7 +368,7 @@ private fun HistoryRow(
             Icon(
                 painter = painterResource(R.drawable.ic_lumen_delete),
                 contentDescription = "删除记录",
-                tint = p.TextMuted,
+                tint = p.textFaint,
                 modifier = Modifier.size(16.dp),
             )
         }

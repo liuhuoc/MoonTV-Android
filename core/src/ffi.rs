@@ -97,6 +97,11 @@ impl MoonTvClient {
         Ok(self.inner.cache_stat()?)
     }
 
+    /// 分析 m3u8 片头广告，返回建议跳过的时间点
+    pub async fn probe_ad(&self, url: String) -> AdProbe {
+        self.inner.probe_ad(&url).await
+    }
+
     pub async fn get_detail(&self, site_key: String, id: String) -> Result<MediaDetail, MoonTvError> {
         Ok(self.inner.get_detail(&site_key, &id).await?)
     }

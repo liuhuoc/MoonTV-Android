@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -108,7 +110,6 @@ class SearchViewModel(initialQuery: String) : ViewModel() {
                 _uiState.value = SearchUiState(error = "搜索失败，请检查网络", searched = true)
                 return@launch
             }
-            remember(kw)
             results.clear()
             results.addAll(outcome.items)
             val ok = outcome.sources.count { it.success }
@@ -161,17 +162,17 @@ fun SearchRoute(
     val state by vm.uiState.collectAsStateWithLifecycle()
     val p = LocalPalette.current
 
-    Column(modifier = Modifier.fillMaxSize().background(p.Night)) {
+    Column(modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding().imePadding()) {
         Text(
             "搜索",
-            style = LumenTypography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-            color = p.TextPrimary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp),
+            style = LumenTypography.headlineMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+            color = p.text,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
         )
         Text(
             "全网聚合 · 多源同时检索",
             style = LumenTypography.bodyMedium,
-            color = p.TextMuted,
+            color = p.textFaint,
             modifier = Modifier.padding(start = 16.dp, top = 2.dp),
         )
 
@@ -184,24 +185,24 @@ fun SearchRoute(
             TextField(
                 value = vm.keyword,
                 onValueChange = { vm.updateKeyword(it) },
-                placeholder = { Text("输入片名", color = p.TextMuted, style = LumenTypography.bodyLarge) },
+                placeholder = { Text("输入片名", color = p.textFaint, style = LumenTypography.bodyLarge) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 textStyle = LumenTypography.bodyLarge.copy(fontSize = 15.sp),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = p.Surface,
-                    unfocusedContainerColor = p.Surface,
+                    focusedContainerColor = p.surface,
+                    unfocusedContainerColor = p.surface,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
-                    focusedTextColor = p.TextPrimary,
-                    unfocusedTextColor = p.TextPrimary,
-                    cursorColor = p.MoonGold,
+                    focusedTextColor = p.text,
+                    unfocusedTextColor = p.text,
+                    cursorColor = p.accent,
                 ),
                 leadingIcon = {
                     Icon(
                         painter = painterResource(R.drawable.ic_lumen_search),
                         contentDescription = null,
-                        tint = p.TextMuted,
+                        tint = p.textFaint,
                         modifier = Modifier.size(18.dp),
                     )
                 },
@@ -212,7 +213,7 @@ fun SearchRoute(
                 modifier = Modifier
                     .size(50.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(p.SurfaceRaised)
+                    .background(p.raised)
                     .clickable(
                         enabled = !state.isLoading,
                         indication = null,
@@ -223,7 +224,7 @@ fun SearchRoute(
                 Icon(
                     painter = painterResource(R.drawable.ic_lumen_search),
                     contentDescription = "搜索",
-                    tint = if (state.isLoading) p.TextMuted else p.MoonGold,
+                    tint = if (state.isLoading) p.textFaint else p.accent,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -240,7 +241,7 @@ fun SearchRoute(
 
             state.error != null -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(state.error ?: "", color = p.Error, style = LumenTypography.bodyMedium)
+                    Text(state.error ?: "", color = p.error, style = LumenTypography.bodyMedium)
                 }
             }
 
@@ -257,7 +258,7 @@ fun SearchRoute(
                         Text(
                             state.summary,
                             style = LumenTypography.labelSmall,
-                            color = p.TextMuted,
+                            color = p.textFaint,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                         LazyColumn(
@@ -313,13 +314,13 @@ private fun SearchIdle(
             Text(
                 "最近搜索",
                 style = LumenTypography.titleMedium,
-                color = p.TextPrimary,
+                color = p.text,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 "清空",
                 style = LumenTypography.bodyMedium,
-                color = p.TextMuted,
+                color = p.textFaint,
                 modifier = Modifier.clickable { onClear() },
             )
         }
@@ -330,7 +331,7 @@ private fun SearchIdle(
                     modifier = Modifier
                         .padding(bottom = 8.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(p.Surface)
+                        .background(p.surface)
                         .clickable(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },
@@ -340,7 +341,7 @@ private fun SearchIdle(
                     Text(
                         word,
                         style = LumenTypography.bodyMedium,
-                        color = p.TextSecondary,
+                        color = p.textDim,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

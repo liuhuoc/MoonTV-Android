@@ -11,8 +11,9 @@ use reqwest::Url;
 
 use crate::douban;
 use crate::download::DownloadManager;
+use crate::hls;
 use crate::model::{
-    ApiSite, CacheStat, Category, DoubanRow, Favorite, HeaderPair, MediaDetail, PlayRecord,
+    AdProbe, ApiSite, CacheStat, Category, DoubanRow, Favorite, HeaderPair, MediaDetail, PlayRecord,
     PlaybackInfo, SearchOutcome,
 };
 use crate::search::SearchEngine;
@@ -27,6 +28,8 @@ const CACHE_TTL_DISCOVER: i64 = 10 * 60;
 const CACHE_TTL_CATEGORIES: i64 = 24 * 60 * 60;
 /// 豆瓣缓存时长的默认值（分钟），用户可在设置里改
 const DEFAULT_CACHE_MINUTES: i64 = 60;
+/// 片头广告探测结果缓存 6 小时：同一个 m3u8 不会反复分析
+const CACHE_TTL_AD_PROBE: i64 = 6 * 60 * 60;
 /// 每个豆瓣榜取的条数
 const DOUBAN_COUNT: u32 = 18;
 
@@ -65,6 +68,8 @@ pub struct MoonTV {
     pub search: SearchEngine,
     pub storage: Arc<Storage>,
     pub download: DownloadManager,
+    /// 播放器相关的轻量请求（m3u8 探测）复用同一个连接池
+    http: reqwest::Client,
 }
 
 impl MoonTV {
@@ -80,11 +85,15 @@ impl MoonTV {
         let registry = Arc::new(SourceRegistry::new(sources));
         let search = SearchEngine::new(registry.clone());
         let download = DownloadManager::new(storage.clone(), download_dir.to_path_buf());
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()?;
         Ok(Self {
             registry,
             search,
             storage,
             download,
+            http,
         })
     }
 
@@ -227,6 +236,40 @@ impl MoonTV {
             bytes,
             ttl_minutes: self.cache_ttl_minutes() as u32,
         })
+    }
+
+    // ---------- 片头广告探测 ----------
+
+    /// 分析某集的 m3u8，给出「片头广告结束于第几毫秒」。
+    ///
+    /// 只认解析出来的边界，识别不到就返回 0——绝不靠固定时长瞎猜。
+    pub async fn probe_ad(&self, url: &str) -> AdProbe {
+        let trimmed = url.trim();
+        if trimmed.is_empty() || !trimmed.contains("m3u8") {
+            return AdProbe {
+                intro_ms: 0,
+                ad_ms: 0,
+                method: "skip".to_string(),
+                segments: 0,
+                total_ms: 0,
+                note: "非 HLS 流，无法分析片头".to_string(),
+            };
+        }
+
+        let cache_key = format!("adprobe:v1:{}", trimmed);
+        if let Ok(Some(payload)) = self.storage.cache_get(&cache_key, CACHE_TTL_AD_PROBE) {
+            if let Ok(cached) = serde_json::from_str::<AdProbe>(&payload) {
+                return cached;
+            }
+        }
+
+        let probe = hls::probe(&self.http, trimmed, Duration::from_secs(8)).await;
+        if probe.method != "error" {
+            if let Ok(json) = serde_json::to_string(&probe) {
+                let _ = self.storage.cache_put(&cache_key, &json);
+            }
+        }
+        probe
     }
 
     pub async fn get_detail(&self, site_key: &str, id: &str) -> Result<MediaDetail> {
