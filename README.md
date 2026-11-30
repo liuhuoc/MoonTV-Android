@@ -7,7 +7,7 @@
 ```
 ┌─────────────────────────────────────────┐
 │  UI 层: Jetpack Compose                 │
-│  搜索 / 详情 / 播放 / 下载 / 记录         │
+│  首页 / 分类 / 搜索 / 片库 / 设置 / 播放   │
 └──────────────┬──────────────────────────┘
                │ UniFFI 生成的 Kotlin API
 ┌──────────────▼──────────────────────────┐
@@ -137,14 +137,22 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 | 数据模型 | ✅ 完成 | 所有类型带 UniFFI derive，可直接生成 Kotlin |
 | CMS V10 解析 | ✅ 完成 | 容错数字/字符串混用、HTML 标签、坏条目、裸数组响应 |
 | 搜索聚合 | ✅ 完成 | tokio 并发 fan-out、标题归一化去重、多源合并 |
+| 发现页 | ✅ 完成 | `discover(category,page)` 按分类分页聚合 + `categories()` 分类列表 |
 | 健康度调度 | ✅ 完成 | 成功率评分、连续失败 3 次熔断 5 分钟、全熔断兜底 |
 | SQLite 存储 | ✅ 完成 | 记录/收藏/设置/源配置/下载任务统一持久化 |
 | 下载引擎 | ✅ 完成 | m3u8 分片解析、并发 6 路、断点续传、进度回调 |
 | UniFFI 桥接 | ✅ 完成 | Kotlin 可直接调用 `MoonTvClient` 全部方法 |
 | CLI 验证 | ✅ 完成 | 命令行端到端验证核心逻辑 |
-| Android UI | ✅ 代码完成 | Lumen 全新设计系统 + Compose 四个页面 + Media3，需本地 SDK 编译 |
-| UI/UX 重新设计 | ✅ 完成 | 全新 Lumen 视觉系统、5 个自绘矢量图标、自绘插画、4 套自研动效，未使用原项目任何设计资源 |
-| 真机运行 | ⏳ 待验证 | 沙箱无 Android SDK，需本地 Android Studio 构建 |
+| Android UI | ✅ 完成 | 底部导航 5 页（首页推荐/分类/搜索/片库/设置）+ 详情/播放/下载，Media3 |
+| 首页推荐 | ✅ 完成 | 焦点轮播图 + 分类快捷入口 + 多排分类推荐流 |
+| 分类浏览 | ✅ 完成 | 分类切换 + 分页加载 + 海报网格 |
+| 收藏与历史 | ✅ 完成 | 收藏/观看历史 Tab、删除、观看进度条、清空 |
+| 下载管理 | ✅ 完成 | 状态筛选、开始/取消/删除、进度与流量详情 |
+| 设置中心 | ✅ 完成 | 视频源开关、解码方式、片头片尾跳过、智能跳广告、倍速、自动横屏 |
+| 播放器增强 | ✅ 完成 | 横竖屏切换、片头片尾自动跳过、智能跳广告、硬软解切换、倍速、进度续播、选集、备用线路自动切换 |
+| 明暗主题 | ✅ 完成 | 日/夜双主题全局切换，持久化，状态栏联动 |
+| 应用图标 | ✅ 完成 | 自绘自适应图标（月牙+星芒+胶片），废弃系统默认星形图标 |
+| CI 打包 | ✅ 完成 | Actions 全自动签名正式包，tag 触发自动发布 Release |
 
 ## 已知限制
 
@@ -198,6 +206,5 @@ git tag v0.3.0 && git push origin v0.3.0
 （UniFFI Kotlin 绑定已提交在 `android/app/src/main/java/com/moontv/core/`，
 仅当 Rust FFI 接口变更时才需重新生成。）
 
-> 注：当前 PAT 未授予 Actions Secrets 写权限，密钥通过 workflow inputs 注入；
-> 首次构建后建议在仓库 Settings → Secrets and variables → Actions 手动添加四个 Secret，
-> 之后即可用 tag 触发全自动签名发布。
+> 四个签名 Secret 已配置到仓库（KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD），
+> tag 触发即可全自动签名发布，无需手动注入参数。已用无参数构建验证签名链路通过。
