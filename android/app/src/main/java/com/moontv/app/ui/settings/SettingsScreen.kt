@@ -80,17 +80,17 @@ class SettingsViewModel : ViewModel() {
 
     fun toggleTheme(value: Boolean) { isDark = value; ThemeState.set(value) }
 
-    fun setDecoder(value: Int) { decoder = value; SettingsRepository.decoderMode = value }
+    fun updateDecoder(value: Int) { decoder = value; SettingsRepository.decoderMode = value }
 
-    fun setSkipIntro(value: Int) { skipIntro = value.coerceIn(0, 180); SettingsRepository.skipIntroSec = skipIntro }
+    fun updateSkipIntro(value: Int) { skipIntro = value.coerceIn(0, 180); SettingsRepository.skipIntroSec = skipIntro }
 
-    fun setSkipOutro(value: Int) { skipOutro = value.coerceIn(0, 180); SettingsRepository.skipOutroSec = skipOutro }
+    fun updateSkipOutro(value: Int) { skipOutro = value.coerceIn(0, 180); SettingsRepository.skipOutroSec = skipOutro }
 
-    fun setSkipAd(value: Boolean) { skipAd = value; SettingsRepository.skipAd = value }
+    fun updateSkipAd(value: Boolean) { skipAd = value; SettingsRepository.skipAd = value }
 
-    fun setAutoFullscreen(value: Boolean) { autoFullscreen = value; SettingsRepository.autoFullscreen = value }
+    fun updateAutoFullscreen(value: Boolean) { autoFullscreen = value; SettingsRepository.autoFullscreen = value }
 
-    fun setSpeed(value: Float) { speed = value; SettingsRepository.speed = value }
+    fun updateSpeed(value: Float) { speed = value; SettingsRepository.speed = value }
 
     fun toggleSite(site: ApiSite, enabled: Boolean) {
         viewModelScope.launch {
@@ -134,22 +134,22 @@ fun SettingsRoute() {
         item {
             SettingsGroup(title = "播放器") {
                 ClickRow(title = "解码方式", subtitle = decoderLabel(vm.decoder), icon = R.drawable.ic_lumen_play) {
-                    vm.setDecoder(when (vm.decoder) { 0 -> 1; 1 -> 2; else -> 0 })
+                    vm.updateDecoder(when (vm.decoder) { 0 -> 1; 1 -> 2; else -> 0 })
                 }
-                StepperRow(title = "跳过片头", subtitle = "${vm.skipIntro} 秒（0 为关闭）", value = vm.skipIntro) { vm.setSkipIntro(it) }
-                StepperRow(title = "跳过片尾", subtitle = "${vm.skipOutro} 秒（0 为关闭）", value = vm.skipOutro) { vm.setSkipOutro(it) }
+                StepperRow(title = "跳过片头", subtitle = "${vm.skipIntro} 秒（0 为关闭）", value = vm.skipIntro) { vm.updateSkipIntro(it) }
+                StepperRow(title = "跳过片尾", subtitle = "${vm.skipOutro} 秒（0 为关闭）", value = vm.skipOutro) { vm.updateSkipOutro(it) }
                 SwitchRow(
                     title = "智能跳过广告",
                     subtitle = "自动跳过片头广告与重复预告",
                     checked = vm.skipAd,
                     icon = R.drawable.ic_lumen_settings,
-                ) { vm.setSkipAd(it) }
+                ) { vm.updateSkipAd(it) }
                 SwitchRow(
                     title = "播放自动横屏",
                     subtitle = "进入播放时自动切到横屏全屏",
                     checked = vm.autoFullscreen,
                     icon = R.drawable.ic_lumen_settings,
-                ) { vm.setAutoFullscreen(it) }
+                ) { vm.updateAutoFullscreen(it) }
                 ClickRow(title = "默认倍速", subtitle = "${vm.speed}x", icon = R.drawable.ic_lumen_play) {
                     val next = when (vm.speed) {
                         1.0f -> 1.25f
@@ -157,7 +157,7 @@ fun SettingsRoute() {
                         1.5f -> 2.0f
                         else -> 1.0f
                     }
-                    vm.setSpeed(next)
+                    vm.updateSpeed(next)
                 }
             }
         }
