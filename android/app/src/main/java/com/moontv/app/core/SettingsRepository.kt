@@ -9,6 +9,10 @@ import com.moontv.core.MoonTvClient
 object SettingsRepository {
     private val client: MoonTvClient get() = AppContainer.client
 
+    const val DECODER_HARD = 0
+    const val DECODER_SOFT = 1
+    const val DECODER_HARD_ONLY = 2
+
     private const val KEY_THEME_DARK = "theme_dark"
     private const val KEY_DECODER = "player_decoder"
     private const val KEY_SKIP_INTRO = "skip_intro_sec"
@@ -69,10 +73,4 @@ object SettingsRepository {
     var autoFullscreen: Boolean
         get() = getBool(KEY_FULLSCREEN, false)
         set(value) = putBool(KEY_FULLSCREEN, value)
-
-    companion object {
-        const val DECODER_HARD = 0
-        const val DECODER_SOFT = 1
-        const val DECODER_HARD_ONLY = 2
-    }
 }
