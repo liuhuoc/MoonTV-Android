@@ -53,6 +53,27 @@ pub struct DoubanItem {
     pub subtitle: Option<String>,
 }
 
+/// 豆瓣分页结果（分类页无限滚动用）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct DoubanPage {
+    pub items: Vec<DoubanItem>,
+    /// 该榜单总条数（豆瓣给的上限）
+    pub total: u32,
+    pub has_more: bool,
+}
+
+/// 单个源的连通性探测结果（「源自检」用）
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct SourceProbe {
+    pub key: String,
+    pub name: String,
+    pub ok: bool,
+    pub elapsed_ms: u64,
+    pub item_count: u32,
+    /// 失败原因原文，成功时为空
+    pub error: String,
+}
+
 /// 一组豆瓣榜单
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct DoubanRow {

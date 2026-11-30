@@ -11,12 +11,16 @@ use anyhow::{anyhow, Result};
 use reqwest::{Client, Url};
 use tokio::sync::RwLock;
 
-use crate::model::{ApiSite, Category, MediaDetail, MediaItem, SearchOutcome, SourceOutcome};
+use crate::model::{
+    ApiSite, Category, MediaDetail, MediaItem, SearchOutcome, SourceOutcome, SourceProbe,
+};
 use crate::parser::{parse_categories_response, parse_detail_response, parse_search_response};
 use crate::source::SourceRegistry;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36";
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(12);
+/// 一次搜索的总预算：超过就先把已有结果返回，慢源不阻塞界面
+const SEARCH_BUDGET: Duration = Duration::from_secs(6);
 /// 每源分类表在内存里缓存 30 分钟：分类几乎不变，没必要每次进分类页都重拉
 const CATEGORY_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
@@ -59,25 +63,38 @@ impl SearchEngine {
         }
 
         let sites = self.registry.ranked_sites();
-        // 按任务下标顺序 await，保证结果顺序与源优先级一致
-        let mut handles = Vec::with_capacity(sites.len());
+        let total = sites.len();
+        // 谁先回来先用谁：慢源不再拖住整次搜索
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<
+            (ApiSite, Result<Vec<MediaItem>>, u64),
+        >(total.max(1));
+
         for site in sites {
             let http = self.http.clone();
-            let site_for_task = site.clone();
+            let tx = tx.clone();
             let kw = keyword.to_string();
             let timeout = self.timeout;
-            handles.push(tokio::spawn(async move {
+            tokio::spawn(async move {
                 let started = Instant::now();
-                let result = fetch_search(&http, &site_for_task, &kw, timeout).await;
-                (site_for_task, result, started.elapsed().as_millis() as u64)
-            }));
+                let result = fetch_search(&http, &site, &kw, timeout).await;
+                let _ = tx.send((site, result, started.elapsed().as_millis() as u64)).await;
+            });
         }
+        drop(tx);
 
+        let deadline = tokio::time::Instant::now() + SEARCH_BUDGET;
         let mut all_items = Vec::new();
-        let mut outcomes = Vec::with_capacity(handles.len());
-        for handle in handles {
-            match handle.await {
-                Ok((site, Ok(items), ms)) => {
+        let mut outcomes = Vec::with_capacity(total);
+
+        for _ in 0..total {
+            let next = match tokio::time::timeout_at(deadline, rx.recv()).await {
+                Ok(Some(msg)) => msg,
+                // 通道关闭或整体预算用完：剩下的按「慢源」处理，先把手上的结果给用户
+                _ => break,
+            };
+            let (site, result, ms) = next;
+            match result {
+                Ok(items) => {
                     self.registry.record_success(&site.key);
                     outcomes.push(SourceOutcome {
                         source_key: site.key.clone(),
@@ -89,25 +106,20 @@ impl SearchEngine {
                     });
                     all_items.extend(items);
                 }
-                Ok((site, Err(err), ms)) => {
-                    self.registry.record_failure(&site.key);
+                Err(err) => {
+                    let msg = format!("{:#}", err);
+                    if is_soft_error(&msg) {
+                        self.registry.record_soft_failure(&site.key);
+                    } else {
+                        self.registry.record_failure(&site.key);
+                    }
                     outcomes.push(SourceOutcome {
                         source_key: site.key.clone(),
                         source_name: site.name.clone(),
                         success: false,
                         item_count: 0,
-                        error: Some(format!("{:#}", err)),
+                        error: Some(msg),
                         elapsed_ms: ms,
-                    });
-                }
-                Err(err) => {
-                    outcomes.push(SourceOutcome {
-                        source_key: String::new(),
-                        source_name: "未知源".to_string(),
-                        success: false,
-                        item_count: 0,
-                        error: Some(format!("任务异常: {}", err)),
-                        elapsed_ms: 0,
                     });
                 }
             }
@@ -229,13 +241,18 @@ impl SearchEngine {
                     all_items.extend(items);
                 }
                 Ok((site, Err(err), ms)) => {
-                    self.registry.record_failure(&site.key);
+                    let msg = format!("{:#}", err);
+                    if is_soft_error(&msg) {
+                        self.registry.record_soft_failure(&site.key);
+                    } else {
+                        self.registry.record_failure(&site.key);
+                    }
                     outcomes.push(SourceOutcome {
                         source_key: site.key.clone(),
                         source_name: site.name.clone(),
                         success: false,
                         item_count: 0,
-                        error: Some(format!("{:#}", err)),
+                        error: Some(msg),
                         elapsed_ms: ms,
                     });
                 }
@@ -257,6 +274,49 @@ impl SearchEngine {
             sources: outcomes,
             elapsed_ms: started.elapsed().as_millis() as u64,
         }
+    }
+
+    /// 源自检：不理会熔断状态，逐个（并发）打一次真实搜索请求。
+    /// 给设置页的「源自检」用——把每个源的真实耗时和错误原文摆出来。
+    pub async fn probe_all(&self) -> Vec<SourceProbe> {
+        let sites = self.registry.all_sites().into_iter().filter(|s| s.enabled).collect::<Vec<_>>();
+        let mut handles = Vec::with_capacity(sites.len());
+        for site in sites {
+            let http = self.http.clone();
+            let site_for_task = site.clone();
+            handles.push(tokio::spawn(async move {
+                let started = Instant::now();
+                let result = fetch_search(&http, &site_for_task, "爱", Duration::from_secs(10)).await;
+                let ms = started.elapsed().as_millis() as u64;
+                match result {
+                    Ok(items) => SourceProbe {
+                        key: site_for_task.key.clone(),
+                        name: site_for_task.name.clone(),
+                        ok: true,
+                        elapsed_ms: ms,
+                        item_count: items.len() as u32,
+                        error: String::new(),
+                    },
+                    Err(err) => SourceProbe {
+                        key: site_for_task.key.clone(),
+                        name: site_for_task.name.clone(),
+                        ok: false,
+                        elapsed_ms: ms,
+                        item_count: 0,
+                        error: format!("{:#}", err),
+                    },
+                }
+            }));
+        }
+
+        let mut out = Vec::with_capacity(handles.len());
+        for handle in handles {
+            if let Ok(probe) = handle.await {
+                out.push(probe);
+            }
+        }
+        out.sort_by(|a, b| b.ok.cmp(&a.ok).then(a.elapsed_ms.cmp(&b.elapsed_ms)));
+        out
     }
 
     /// 分类列表：从健康源中依次尝试，取第一个成功返回非空的分类集合。
@@ -389,6 +449,14 @@ async fn fetch_categories(
     }
     let json = resp.text().await?;
     parse_categories_response(&json)
+}
+
+/// 网络类错误（超时、连不上）不算源坏了，只降权不熔断
+fn is_soft_error(msg: &str) -> bool {
+    msg.contains("请求失败")
+        || msg.contains("timed out")
+        || msg.contains("超时")
+        || msg.contains("connection")
 }
 
 /// 标题归一化：去空白和标点，保留字母数字与汉字，转小写

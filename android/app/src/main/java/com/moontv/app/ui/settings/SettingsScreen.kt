@@ -414,7 +414,7 @@ fun SettingsRoute(onOpenDownloads: () -> Unit) {
                     Column {
                         Text("流光影院 Lumen", style = LumenTypography.bodyLarge, color = p.text)
                         Text(
-                            "v0.6.1 · Rust 核心 + Compose · 已适配小米 14 Pro",
+                            "v0.7.0 · Rust 核心 + Compose · 已适配小米 14 Pro",
                             style = LumenTypography.labelSmall,
                             color = p.textFaint,
                         )

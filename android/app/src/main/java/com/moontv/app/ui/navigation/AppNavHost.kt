@@ -161,8 +161,10 @@ fun AppNavHost(dark: Boolean = true) {
                 ) { entry ->
                     CategoryRoute(
                         initialCategory = entry.arguments?.getString("cat").orEmpty(),
-                        onOpenDetail = { sourceKey, id ->
-                            navController.navigate("${Routes.DETAIL}/$sourceKey/$id")
+                        onOpenSearch = { q ->
+                            navController.navigate("${Routes.SEARCH}?q=${Uri.encode(q)}") {
+                                launchSingleTop = true
+                            }
                         },
                     )
                 }

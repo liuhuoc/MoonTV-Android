@@ -8,9 +8,11 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -35,8 +37,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -247,9 +247,11 @@ fun PlayerRoute(
 
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
+    var bufferedMs by remember { mutableStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableStateOf(0f) }
+    // 双击快进/快退的水波纹方向：1 前进，-1 后退，0 不显示
+    var seekFlash by remember { mutableStateOf(0) }
     var introApplied by remember(playback) { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
@@ -357,6 +359,7 @@ fun PlayerRoute(
                     positionMs = player.currentPosition.coerceAtLeast(0)
                 }
                 if (player.duration > 0) durationMs = player.duration
+                bufferedMs = player.bufferedPosition.coerceAtLeast(0)
 
                 // 片头：手动设置的秒数优先；否则用探测到的广告结束点
                 val introMs = if (skipIntro > 0) skipIntro * 1000L else if (skipAd) probeIntroMs else 0L
@@ -410,10 +413,18 @@ fun PlayerRoute(
     }
 
     // 控制层 4 秒后自动隐藏
-    LaunchedEffect(controlsVisible, showEpisodes, showSettings) {
-        if (controlsVisible && !showEpisodes && !showSettings) {
+    LaunchedEffect(controlsVisible, showEpisodes, showSettings, dragging) {
+        if (controlsVisible && !showEpisodes && !showSettings && !dragging) {
             delay(4000)
             controlsVisible = false
+        }
+    }
+
+    // 双击快进/快退的水波纹自动收起
+    LaunchedEffect(seekFlash) {
+        if (seekFlash != 0) {
+            delay(520)
+            seekFlash = 0
         }
     }
 
@@ -458,10 +469,10 @@ fun PlayerRoute(
             val jump = 10_000L
             if (at.x < view.width / 2f) {
                 player.seekTo((player.currentPosition - jump).coerceAtLeast(0))
-                notice = "快退 10 秒"
+                seekFlash = -1
             } else {
                 player.seekTo(player.currentPosition + jump)
-                notice = "快进 10 秒"
+                seekFlash = 1
             }
         } else {
             lastTapAt = now
@@ -702,37 +713,25 @@ fun PlayerRoute(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.6f),
-                                    0.3f to Color.Transparent,
-                                    0.62f to Color.Transparent,
-                                    1f to Color.Black.copy(alpha = 0.86f),
+                                    0f to Color.Black.copy(alpha = 0.58f),
+                                    0.24f to Color.Transparent,
+                                    0.52f to Color.Transparent,
+                                    1f to Color.Black.copy(alpha = 0.92f),
                                 ),
                             ),
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // 顶部：返回 + 标题
+
+                            // ── 顶部：返回 + 片名 + 当前集/线路
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .statusBarsPadding()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(start = 6.dp, end = 16.dp, top = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .clickable { onBack() },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_lumen_back),
-                                        contentDescription = "返回",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
+                                PlayerIconButton(R.drawable.ic_lumen_back) { onBack() }
+                                Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         playback?.title.orEmpty(),
@@ -741,12 +740,16 @@ fun PlayerRoute(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    val label = playback?.episodeLabel.orEmpty()
-                                    if (label.isNotEmpty()) {
+                                    val sub = listOfNotNull(
+                                        playback?.episodeLabel?.takeIf { it.isNotBlank() },
+                                        detail?.playLines?.getOrNull(lineIndex)?.name?.takeIf { it.isNotBlank() },
+                                    ).joinToString("  ·  ")
+                                    if (sub.isNotEmpty()) {
                                         Text(
-                                            label,
+                                            sub,
                                             style = LumenTypography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.7f),
+                                            color = Color.White.copy(alpha = 0.62f),
+                                            maxLines = 1,
                                         )
                                     }
                                 }
@@ -754,26 +757,42 @@ fun PlayerRoute(
 
                             Spacer(Modifier.weight(1f))
 
-                            // 中央：上一集 / 播放暂停 / 下一集
+                            // ── 中央：上一集 / 播放 / 下一集
+                            val centerLine = detail?.playLines?.getOrNull(lineIndex)
+                            val hasPrev = episodeIndex > 0
+                            val hasNext = centerLine != null && episodeIndex + 1 < centerLine.episodes.size
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    26.dp,
+                                    Alignment.CenterHorizontally,
+                                ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val line = detail?.playLines?.getOrNull(lineIndex)
-                                val hasPrev = episodeIndex > 0
-                                val hasNext = line != null && episodeIndex + 1 < line.episodes.size
                                 if (hasPrev && onSwitchEpisode != null) {
-                                    CenterIcon(R.drawable.ic_lumen_prev) { onSwitchEpisode(lineIndex, episodeIndex - 1) }
-                                    Spacer(Modifier.width(26.dp))
+                                    CenterIcon(R.drawable.ic_lumen_prev) {
+                                        onSwitchEpisode(lineIndex, episodeIndex - 1)
+                                    }
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(62.dp)
-                                        .clip(RoundedCornerShape(31.dp))
+                                        .size(66.dp)
+                                        .clip(RoundedCornerShape(33.dp))
                                         .background(Color.White.copy(alpha = 0.14f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(33.dp))
                                         .clickable {
-                                            exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() }
+                                            exoPlayer?.let { player ->
+                                                when {
+                                                    // 播完再点就是重播，不然会卡在最后一帧
+                                                    player.playbackState == Player.STATE_ENDED -> {
+                                                        player.seekTo(0)
+                                                        player.play()
+                                                    }
+                                                    player.isPlaying -> player.pause()
+                                                    else -> player.play()
+                                                }
+                                            }
+                                            controlsVisible = true
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -783,107 +802,118 @@ fun PlayerRoute(
                                         ),
                                         contentDescription = if (playing) "暂停" else "播放",
                                         tint = Color.White,
-                                        modifier = Modifier.size(26.dp),
+                                        modifier = Modifier.size(28.dp),
                                     )
                                 }
                                 if (hasNext && onSwitchEpisode != null) {
-                                    Spacer(Modifier.width(26.dp))
-                                    CenterIcon(R.drawable.ic_lumen_next) { onSwitchEpisode(lineIndex, episodeIndex + 1) }
+                                    CenterIcon(R.drawable.ic_lumen_next) {
+                                        onSwitchEpisode(lineIndex, episodeIndex + 1)
+                                    }
                                 }
                             }
 
                             Spacer(Modifier.weight(1f))
 
-                            // 底部控制条
+                            // ── 底部：进度 + 时间 + 快捷操作
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
-                                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                                    .padding(start = 8.dp, end = 8.dp),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        formatTime(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
-                                        style = LumenTypography.labelSmall.copy(fontSize = 11.sp),
-                                        color = Color.White.copy(alpha = 0.86f),
-                                    )
-                                    Slider(
-                                        value = if (dragging) dragFraction else {
-                                            if (durationMs > 0) {
-                                                (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
-                                            } else 0f
-                                        },
-                                        onValueChange = {
-                                            dragging = true
-                                            dragFraction = it
-                                        },
-                                        onValueChangeFinished = {
-                                            val target = (dragFraction * durationMs).toLong()
-                                            exoPlayer?.seekTo(target)
-                                            positionMs = target
-                                            dragging = false
-                                        },
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = p.accent,
-                                            activeTrackColor = p.accent,
-                                            inactiveTrackColor = Color.White.copy(alpha = 0.26f),
-                                        ),
-                                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                                    )
-                                    Text(
-                                        formatTime(durationMs),
-                                        style = LumenTypography.labelSmall.copy(fontSize = 11.sp),
-                                        color = Color.White.copy(alpha = 0.86f),
-                                    )
-                                }
-
+                                LumenSeekBar(
+                                    positionMs = positionMs,
+                                    durationMs = durationMs,
+                                    bufferedMs = bufferedMs,
+                                    accent = p.accent,
+                                    onSeekCommit = { target ->
+                                        exoPlayer?.seekTo(target)
+                                        positionMs = target
+                                    },
+                                    onDragStateChange = { isDragging ->
+                                        dragging = isDragging
+                                        if (isDragging) controlsVisible = true
+                                    },
+                                )
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 2.dp, bottom = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    PlayerChip(if (speed == 1.0f) "倍速" else "${trimSpeed(speed)}x") {
-                                        val next = nextSpeed(speed)
-                                        speed = next
-                                        exoPlayer?.setPlaybackSpeed(next)
-                                        SettingsRepository.speed = next
-                                    }
+                                    Text(
+                                        formatClock(positionMs),
+                                        style = LumenTypography.labelMedium.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        " / " + formatClock(durationMs),
+                                        style = LumenTypography.labelMedium.copy(fontSize = 12.sp),
+                                        color = Color.White.copy(alpha = 0.55f),
+                                    )
+                                    Spacer(Modifier.weight(1f))
                                     if (detail != null && onSwitchEpisode != null) {
                                         PlayerChip("选集") {
                                             showEpisodes = true
                                             controlsVisible = true
                                         }
                                     }
-                                    PlayerChip("播放设置") {
+                                    PlayerChip(if (speed == 1.0f) "倍速" else "${trimSpeed(speed)}x") {
+                                        val next = nextSpeed(speed)
+                                        speed = next
+                                        exoPlayer?.setPlaybackSpeed(next)
+                                        SettingsRepository.speed = next
+                                    }
+                                    PlayerChip("设置") {
                                         showSettings = true
                                         controlsVisible = true
                                     }
-                                    Spacer(Modifier.weight(1f))
-                                    Icon(
-                                        painter = painterResource(
-                                            if (isLandscape) R.drawable.ic_lumen_fullscreen_exit
-                                            else R.drawable.ic_lumen_fullscreen,
-                                        ),
-                                        contentDescription = "横竖屏切换",
-                                        tint = Color.White,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(19.dp))
-                                            .background(Color.White.copy(alpha = 0.12f))
-                                            .clickable {
-                                                if (isLandscape) {
-                                                    OrientationHelper.portrait()
-                                                    isLandscape = false
-                                                } else {
-                                                    OrientationHelper.landscape()
-                                                    isLandscape = true
-                                                }
-                                            }
-                                            .padding(9.dp),
-                                    )
+                                    Spacer(Modifier.width(2.dp))
+                                    PlayerIconButton(
+                                        if (isLandscape) R.drawable.ic_lumen_fullscreen_exit
+                                        else R.drawable.ic_lumen_fullscreen,
+                                    ) {
+                                        if (isLandscape) {
+                                            OrientationHelper.portrait()
+                                            isLandscape = false
+                                        } else {
+                                            OrientationHelper.landscape()
+                                            isLandscape = true
+                                        }
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+
+                // 双击快进/快退的瞬时反馈（比顶部提示条更直觉）
+                AnimatedVisibility(
+                    visible = seekFlash != 0,
+                    enter = fadeIn(tween(90)) + scaleIn(initialScale = 0.86f, animationSpec = tween(140)),
+                    exit = fadeOut(tween(240)),
+                    modifier = Modifier
+                        .align(if (seekFlash > 0) Alignment.CenterEnd else Alignment.CenterStart)
+                        .padding(horizontal = 48.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(62.dp)
+                            .clip(RoundedCornerShape(31.dp))
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "10 秒",
+                            style = LumenTypography.labelMedium.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = Color.White,
+                        )
                     }
                 }
 
@@ -986,18 +1016,37 @@ private fun CenterIcon(icon: Int, onClick: () -> Unit) {
 }
 
 @Composable
+private fun PlayerIconButton(icon: Int, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
 private fun PlayerChip(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(Color.White.copy(alpha = 0.14f))
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         Text(
             text,
             style = LumenTypography.labelMedium.copy(fontSize = 11.5.sp),
-            color = Color.White,
+            color = Color.White.copy(alpha = 0.95f),
         )
     }
 }
@@ -1054,7 +1103,7 @@ private fun EpisodeSheet(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(if (active) p.accentWash else p.raised)
+                                .background(if (active) p.accent else p.raised)
                                 .clickable(
                                     indication = null,
                                     interactionSource = remember { MutableInteractionSource() },
@@ -1064,7 +1113,7 @@ private fun EpisodeSheet(
                             Text(
                                 l.name,
                                 style = LumenTypography.labelMedium,
-                                color = if (active) p.accent else p.textDim,
+                                color = if (active) p.onAccent else p.textDim,
                             )
                         }
                     }
@@ -1085,7 +1134,7 @@ private fun EpisodeSheet(
                         modifier = Modifier
                             .height(42.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) p.accentWash else p.raised)
+                            .background(if (active) p.accent else p.raised)
                             .clickable { onSelect(line, idx) },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1273,7 +1322,7 @@ private fun SheetChip(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(if (active) p.accentWash else p.raised)
+            .background(if (active) p.accent else p.raised)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -1287,7 +1336,7 @@ private fun SheetChip(
                 fontSize = 12.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = if (active) p.accent else p.textDim,
+            color = if (active) p.onAccent else p.textDim,
         )
     }
 }

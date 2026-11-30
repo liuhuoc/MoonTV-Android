@@ -9,7 +9,7 @@ use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde_json::Value;
 
-use crate::model::{DoubanItem, DoubanRow};
+use crate::model::{DoubanItem, DoubanPage, DoubanRow};
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Mobile Safari/537.36";
 
@@ -98,54 +98,115 @@ fn extract_year(text: &str) -> Option<String> {
     None
 }
 
+/// 解析单条豆瓣条目
+fn parse_item(raw: &Value) -> Option<DoubanItem> {
+    let id = str_of(raw.get("id"))?;
+    let title = str_of(raw.get("title"))?;
+    let poster = raw
+        .get("pic")
+        .and_then(|p| str_of(p.get("normal")).or_else(|| str_of(p.get("large"))))
+        .or_else(|| raw.get("cover").and_then(|c| str_of(c.get("url"))))
+        .or_else(|| str_of(raw.get("cover_url")));
+
+    // 评分 0 表示暂无评分（未上映），干脆不展示
+    let rate = raw
+        .get("rating")
+        .and_then(|r| r.get("value"))
+        .and_then(|r| match r {
+            Value::Number(n) => n.as_f64().filter(|f| *f > 0.0).map(|f| format!("{:.1}", f)),
+            Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+            _ => None,
+        });
+
+    let subtitle = str_of(raw.get("card_subtitle")).or_else(|| str_of(raw.get("info")));
+    let year = str_of(raw.get("year")).or_else(|| subtitle.as_deref().and_then(extract_year));
+
+    Some(DoubanItem {
+        id,
+        title,
+        poster,
+        rate,
+        year,
+        subtitle,
+    })
+}
+
+/// 从响应中取出条目数组（榜单用 subject_collection_items，recent_hot 用 items）
+fn items_of(v: &Value) -> Option<Vec<Value>> {
+    v.get("subject_collection_items")
+        .or_else(|| v.get("items"))
+        .and_then(|x| x.as_array())
+        .cloned()
+}
+
 /// 解析豆瓣榜单响应
 pub fn parse_board(json: &str) -> Result<Vec<DoubanItem>> {
     let v: Value = serde_json::from_str(json).map_err(|e| anyhow!("JSON 解析失败: {}", e))?;
-    let arr = v
-        .get("subject_collection_items")
-        .and_then(|x| x.as_array())
-        .ok_or_else(|| anyhow!("缺少 subject_collection_items"))?;
+    let arr = items_of(&v).ok_or_else(|| anyhow!("缺少条目数组"))?;
+    Ok(arr.iter().filter_map(parse_item).collect())
+}
 
-    let mut out = Vec::with_capacity(arr.len());
-    for raw in arr {
-        let id = match str_of(raw.get("id")) {
-            Some(i) => i,
-            None => continue,
-        };
-        let title = match str_of(raw.get("title")) {
-            Some(t) => t,
-            None => continue,
-        };
-        let poster = raw
-            .get("pic")
-            .and_then(|p| str_of(p.get("normal")).or_else(|| str_of(p.get("large"))))
-            .or_else(|| raw.get("cover").and_then(|c| str_of(c.get("url"))))
-            .or_else(|| str_of(raw.get("cover_url")));
+/// 分类页分页抓取
+///
+/// `source` 形如：
+///   · `col:movie_hot_gaia` —— 榜单（subject_collection）
+///   · `hot:tv_domestic`    —— 近期热门（recent_hot，按类型）
+pub async fn fetch_page(
+    http: &Client,
+    source: &str,
+    start: u32,
+    count: u32,
+    timeout: Duration,
+) -> Result<DoubanPage> {
+    let url = if let Some(key) = source.strip_prefix("col:") {
+        format!(
+            "https://m.douban.com/rexxar/api/v2/subject_collection/{}/items?start={}&count={}",
+            key, start, count
+        )
+    } else if let Some(kind) = source.strip_prefix("hot:") {
+        format!(
+            "https://m.douban.com/rexxar/api/v2/subject/recent_hot/tv?start={}&limit={}&category=tv&type={}",
+            start, count, kind
+        )
+    } else {
+        return Err(anyhow!("未知的豆瓣分类源: {}", source));
+    };
 
-        // 评分 0 表示暂无评分（未上映），干脆不展示
-        let rate = raw
-            .get("rating")
-            .and_then(|r| r.get("value"))
-            .and_then(|r| match r {
-                Value::Number(n) => n.as_f64().filter(|f| *f > 0.0).map(|f| format!("{:.1}", f)),
-                Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
-                _ => None,
-            });
+    let resp = http
+        .get(&url)
+        .header("User-Agent", UA)
+        .header("Referer", "https://m.douban.com/")
+        .header("Accept", "application/json, text/plain, */*")
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|e| anyhow!("请求失败: {}", e))?;
 
-        let subtitle = str_of(raw.get("card_subtitle")).or_else(|| str_of(raw.get("info")));
-        let year = str_of(raw.get("year"))
-            .or_else(|| subtitle.as_deref().and_then(extract_year));
-
-        out.push(DoubanItem {
-            id,
-            title,
-            poster,
-            rate,
-            year,
-            subtitle,
-        });
+    if !resp.status().is_success() {
+        return Err(anyhow!("HTTP {}", resp.status()));
     }
-    Ok(out)
+    let text = resp.text().await?;
+    parse_page(&text, start, count)
+}
+
+/// 解析分页响应，算出是否还有下一页
+pub fn parse_page(json: &str, start: u32, count: u32) -> Result<DoubanPage> {
+    let v: Value = serde_json::from_str(json).map_err(|e| anyhow!("JSON 解析失败: {}", e))?;
+    let arr = items_of(&v).ok_or_else(|| anyhow!("缺少条目数组"))?;
+    let items: Vec<DoubanItem> = arr.iter().filter_map(parse_item).collect();
+
+    let total = v
+        .get("total")
+        .and_then(|t| t.as_u64())
+        .unwrap_or(items.len() as u64) as u32;
+
+    let has_more = (start + items.len() as u32) < total && !items.is_empty() && items.len() as u32 >= count;
+
+    Ok(DoubanPage {
+        items,
+        total,
+        has_more,
+    })
 }
 
 #[cfg(test)]

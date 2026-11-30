@@ -809,6 +809,10 @@ internal open class UniffiVTableCallbackInterfaceDownloadListener(
 
 
 
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -844,6 +848,8 @@ fun uniffi_moontv_core_checksum_method_moontvclient_delete_play_record(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_discover(
 ): Short
+fun uniffi_moontv_core_checksum_method_moontvclient_douban_explore(
+): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_douban_home(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_get_detail(
@@ -865,6 +871,8 @@ fun uniffi_moontv_core_checksum_method_moontvclient_list_play_records(
 fun uniffi_moontv_core_checksum_method_moontvclient_load_sources_from_json(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_probe_ad(
+): Short
+fun uniffi_moontv_core_checksum_method_moontvclient_probe_sources(
 ): Short
 fun uniffi_moontv_core_checksum_method_moontvclient_remove_favorite(
 ): Short
@@ -964,6 +972,8 @@ fun uniffi_moontv_core_fn_method_moontvclient_delete_play_record(`ptr`: Pointer,
 ): Unit
 fun uniffi_moontv_core_fn_method_moontvclient_discover(`ptr`: Pointer,`category`: RustBuffer.ByValue,`page`: Long,
 ): Long
+fun uniffi_moontv_core_fn_method_moontvclient_douban_explore(`ptr`: Pointer,`source`: RustBuffer.ByValue,`start`: Int,
+): Long
 fun uniffi_moontv_core_fn_method_moontvclient_douban_home(`ptr`: Pointer,`force`: Byte,
 ): Long
 fun uniffi_moontv_core_fn_method_moontvclient_get_detail(`ptr`: Pointer,`siteKey`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,
@@ -985,6 +995,8 @@ fun uniffi_moontv_core_fn_method_moontvclient_list_play_records(`ptr`: Pointer,`
 fun uniffi_moontv_core_fn_method_moontvclient_load_sources_from_json(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 fun uniffi_moontv_core_fn_method_moontvclient_probe_ad(`ptr`: Pointer,`url`: RustBuffer.ByValue,
+): Long
+fun uniffi_moontv_core_fn_method_moontvclient_probe_sources(`ptr`: Pointer,
 ): Long
 fun uniffi_moontv_core_fn_method_moontvclient_remove_favorite(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,`sourceKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -1160,6 +1172,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_discover() != 10517.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_moontv_core_checksum_method_moontvclient_douban_explore() != 28023.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_douban_home() != 23160.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1191,6 +1206,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_probe_ad() != 12588.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_moontv_core_checksum_method_moontvclient_probe_sources() != 26367.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_moontv_core_checksum_method_moontvclient_remove_favorite() != 48556.toShort()) {
@@ -1766,6 +1784,11 @@ public interface MoonTvClientInterface {
     suspend fun `discover`(`category`: kotlin.String, `page`: kotlin.ULong): SearchOutcome
     
     /**
+     * 分类页分页（豆瓣榜单 / 近期热门）
+     */
+    suspend fun `doubanExplore`(`source`: kotlin.String, `start`: kotlin.UInt): DoubanPage
+    
+    /**
      * 首页豆瓣榜单；force=true 强制刷新（下拉刷新用）
      */
     suspend fun `doubanHome`(`force`: kotlin.Boolean): List<DoubanRow>
@@ -1792,6 +1815,11 @@ public interface MoonTvClientInterface {
      * 分析 m3u8 片头广告，返回建议跳过的时间点
      */
     suspend fun `probeAd`(`url`: kotlin.String): AdProbe
+    
+    /**
+     * 逐个探测源站，返回耗时与错误
+     */
+    suspend fun `probeSources`(): List<SourceProbe>
     
     fun `removeFavorite`(`mediaId`: kotlin.String, `sourceKey`: kotlin.String)
     
@@ -2060,6 +2088,30 @@ open class MoonTvClient: Disposable, AutoCloseable, MoonTvClientInterface
 
     
     /**
+     * 分类页分页（豆瓣榜单 / 近期热门）
+     */
+    @Throws(MoonTvException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `doubanExplore`(`source`: kotlin.String, `start`: kotlin.UInt) : DoubanPage {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_moontv_core_fn_method_moontvclient_douban_explore(
+                thisPtr,
+                FfiConverterString.lower(`source`),FfiConverterUInt.lower(`start`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeDoubanPage.lift(it) },
+        // Error FFI converter
+        MoonTvException.ErrorHandler,
+    )
+    }
+
+    
+    /**
      * 首页豆瓣榜单；force=true 强制刷新（下拉刷新用）
      */
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -2223,6 +2275,29 @@ open class MoonTvClient: Disposable, AutoCloseable, MoonTvClientInterface
         { future -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterTypeAdProbe.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
+
+    
+    /**
+     * 逐个探测源站，返回耗时与错误
+     */
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `probeSources`() : List<SourceProbe> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_moontv_core_fn_method_moontvclient_probe_sources(
+                thisPtr,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_moontv_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeSourceProbe.lift(it) },
         // Error FFI converter
         UniffiNullRustCallStatusErrorHandler,
     )
@@ -2646,6 +2721,48 @@ public object FfiConverterTypeDoubanItem: FfiConverterRustBuffer<DoubanItem> {
             FfiConverterOptionalString.write(value.`rate`, buf)
             FfiConverterOptionalString.write(value.`year`, buf)
             FfiConverterOptionalString.write(value.`subtitle`, buf)
+    }
+}
+
+
+
+/**
+ * 豆瓣分页结果（分类页无限滚动用）
+ */
+data class DoubanPage (
+    var `items`: List<DoubanItem>, 
+    /**
+     * 该榜单总条数（豆瓣给的上限）
+     */
+    var `total`: kotlin.UInt, 
+    var `hasMore`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDoubanPage: FfiConverterRustBuffer<DoubanPage> {
+    override fun read(buf: ByteBuffer): DoubanPage {
+        return DoubanPage(
+            FfiConverterSequenceTypeDoubanItem.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DoubanPage) = (
+            FfiConverterSequenceTypeDoubanItem.allocationSize(value.`items`) +
+            FfiConverterUInt.allocationSize(value.`total`) +
+            FfiConverterBoolean.allocationSize(value.`hasMore`)
+    )
+
+    override fun write(value: DoubanPage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeDoubanItem.write(value.`items`, buf)
+            FfiConverterUInt.write(value.`total`, buf)
+            FfiConverterBoolean.write(value.`hasMore`, buf)
     }
 }
 
@@ -3313,6 +3430,60 @@ public object FfiConverterTypeSourceOutcome: FfiConverterRustBuffer<SourceOutcom
 
 
 /**
+ * 单个源的连通性探测结果（「源自检」用）
+ */
+data class SourceProbe (
+    var `key`: kotlin.String, 
+    var `name`: kotlin.String, 
+    var `ok`: kotlin.Boolean, 
+    var `elapsedMs`: kotlin.ULong, 
+    var `itemCount`: kotlin.UInt, 
+    /**
+     * 失败原因原文，成功时为空
+     */
+    var `error`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSourceProbe: FfiConverterRustBuffer<SourceProbe> {
+    override fun read(buf: ByteBuffer): SourceProbe {
+        return SourceProbe(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SourceProbe) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`ok`) +
+            FfiConverterULong.allocationSize(value.`elapsedMs`) +
+            FfiConverterUInt.allocationSize(value.`itemCount`) +
+            FfiConverterString.allocationSize(value.`error`)
+    )
+
+    override fun write(value: SourceProbe, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`ok`, buf)
+            FfiConverterULong.write(value.`elapsedMs`, buf)
+            FfiConverterUInt.write(value.`itemCount`, buf)
+            FfiConverterString.write(value.`error`, buf)
+    }
+}
+
+
+
+/**
  * 下载任务状态
  */
 
@@ -3934,6 +4105,34 @@ public object FfiConverterSequenceTypeSourceOutcome: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSourceOutcome.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSourceProbe: FfiConverterRustBuffer<List<SourceProbe>> {
+    override fun read(buf: ByteBuffer): List<SourceProbe> {
+        val len = buf.getInt()
+        return List<SourceProbe>(len) {
+            FfiConverterTypeSourceProbe.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SourceProbe>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSourceProbe.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SourceProbe>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSourceProbe.write(it, buf)
         }
     }
 }

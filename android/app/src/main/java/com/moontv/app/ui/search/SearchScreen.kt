@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,7 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -55,6 +58,7 @@ import com.moontv.app.ui.theme.LumenTypography
 import com.moontv.app.ui.theme.LocalPalette
 import com.moontv.app.ui.theme.MoonPhaseLoading
 import com.moontv.core.MediaItem
+import com.moontv.core.SourceProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +80,11 @@ class SearchViewModel(initialQuery: String) : ViewModel() {
         private set
     val results = mutableStateListOf<MediaItem>()
     var history by mutableStateOf(loadHistory())
+        private set
+
+    var probes by mutableStateOf<List<SourceProbe>>(emptyList())
+        private set
+    var diagnosing by mutableStateOf(false)
         private set
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -123,6 +132,18 @@ class SearchViewModel(initialQuery: String) : ViewModel() {
         }
     }
 
+    /** 逐个探测源站，把真实耗时和错误原文摆出来 */
+    fun diagnose() {
+        if (diagnosing) return
+        viewModelScope.launch {
+            diagnosing = true
+            probes = withContext(Dispatchers.IO) {
+                try { client.probeSources() } catch (_: Exception) { emptyList() }
+            }
+            diagnosing = false
+        }
+    }
+
     fun clearHistory() {
         SettingsRepository.putString(KEY_HISTORY, "")
         history = emptyList()
@@ -161,6 +182,7 @@ fun SearchRoute(
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
     val p = LocalPalette.current
+    var showDiag by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding().imePadding()) {
         Text(
@@ -247,11 +269,42 @@ fun SearchRoute(
 
             state.searched -> {
                 if (vm.results.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(Modifier.weight(1f))
                         EmptyProjection(
                             title = "没找到这部片",
                             subtitle = "换个关键词，或者少写几个字试试",
                         )
+                        if (state.summary.isNotBlank()) {
+                            Text(
+                                state.summary,
+                                style = LumenTypography.labelSmall,
+                                color = p.textFaint,
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.raised)
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ) { showDiag = true; vm.diagnose() }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "看看源站为什么没响应",
+                                style = LumenTypography.bodyMedium,
+                                color = p.accent,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(60.dp))
                     }
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -284,6 +337,15 @@ fun SearchRoute(
                 SearchIdle(vm.history, onPick = { vm.useKeyword(it) }, onClear = { vm.clearHistory() })
             }
         }
+    }
+
+    if (showDiag) {
+        SourceDiagnosticsSheet(
+            probes = vm.probes,
+            loading = vm.diagnosing,
+            onRetry = { vm.diagnose() },
+            onClose = { showDiag = false },
+        )
     }
 }
 
@@ -346,6 +408,107 @@ private fun SearchIdle(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 源站诊断：把每个源的真实耗时、条数、错误原文摆出来。
+ * 搜索搜不到东西时，这张表能直接看出是「源挂了」「网络不通」还是「关键词确实没有」。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceDiagnosticsSheet(
+    probes: List<SourceProbe>,
+    loading: Boolean,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val p = LocalPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = p.surface,
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 4.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(p.line),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        ) {
+            Text("源站诊断", style = LumenTypography.titleMedium, color = p.text)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "聚合结果来自下面这些片源，任何一个没响应都会让结果变少",
+                style = LumenTypography.labelSmall,
+                color = p.textFaint,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            if (loading) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                    MoonPhaseLoading("正在逐个测试...")
+                }
+            } else if (probes.isEmpty()) {
+                Text("没能拿到诊断结果", style = LumenTypography.bodyMedium, color = p.error)
+            } else {
+                probes.forEach { probe ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .size(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (probe.ok) p.success else p.error),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                probe.name,
+                                style = LumenTypography.bodyMedium,
+                                color = p.text,
+                            )
+                            Text(
+                                if (probe.ok) {
+                                    "${probe.elapsedMs} ms · ${probe.itemCount} 条结果"
+                                } else {
+                                    probe.error.take(120)
+                                },
+                                style = LumenTypography.labelSmall,
+                                color = if (probe.ok) p.textFaint else p.error.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.raised)
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                    ) { onRetry() }
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("重新检测", style = LumenTypography.bodyMedium, color = p.accent)
             }
         }
     }

@@ -114,14 +114,10 @@ impl SourceRegistry {
             .collect();
 
         if pool.is_empty() {
-            // 全熔断兜底：放开一个
-            if let Some(best) = enabled.iter().max_by(|a, b| {
-                score_of(&health, &a.key, a.priority)
-                    .partial_cmp(&score_of(&health, &b.key, b.priority))
-                    .unwrap_or(Ordering::Equal)
-            }) {
-                pool.push(best.clone());
-            }
+            // 全熔断兜底：全部放开。
+            // 之前只放开一个，结果那个源再超时一次就彻底搜不出东西——
+            // 对聚合搜索来说「慢一点」远好于「什么都搜不到」。
+            pool = enabled.clone();
         }
 
         pool.sort_by(|a, b| {
@@ -139,6 +135,15 @@ impl SourceRegistry {
         h.consecutive_failures = 0;
         h.circuit_open_until = None;
         h.score = (h.score + SUCCESS_BONUS).min(100.0);
+    }
+
+    /// 软失败：网络超时、连接被重置这类「源没坏、只是慢」的错误。
+    /// 只扣健康分让它在排序里靠后，不计入熔断——否则一次弱网就能把所有源打死。
+    pub fn record_soft_failure(&self, key: &str) {
+        let mut health = self.health.write().unwrap();
+        let h = health.entry(key.to_string()).or_default();
+        h.failures += 1;
+        h.score = (h.score - 5.0).max(0.0);
     }
 
     pub fn record_failure(&self, key: &str) {

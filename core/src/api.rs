@@ -13,8 +13,8 @@ use crate::douban;
 use crate::download::DownloadManager;
 use crate::hls;
 use crate::model::{
-    AdProbe, ApiSite, CacheStat, Category, DoubanRow, Favorite, HeaderPair, MediaDetail, PlayRecord,
-    PlaybackInfo, SearchOutcome,
+    AdProbe, ApiSite, CacheStat, Category, DoubanPage, DoubanRow, Favorite, HeaderPair, MediaDetail,
+    PlayRecord, PlaybackInfo, SearchOutcome, SourceProbe,
 };
 use crate::search::SearchEngine;
 use crate::source::SourceRegistry;
@@ -236,6 +236,33 @@ impl MoonTV {
             bytes,
             ttl_minutes: self.cache_ttl_minutes() as u32,
         })
+    }
+
+    // ---------- 分类页（豆瓣榜单/近期热门）----------
+
+    /// 分类页分页：`source` 见 `douban::fetch_page` 的说明。
+    /// 榜单数据变化很慢，缓存 30 分钟，翻页结果同样缓存，来回滑不再打豆瓣。
+    pub async fn douban_explore(&self, source: String, start: u32) -> Result<DoubanPage> {
+        let cache_key = format!("dbpage:v1:{}:{}", source, start);
+        let ttl = 30 * 60;
+        if let Ok(Some(payload)) = self.storage.cache_get(&cache_key, ttl) {
+            if let Ok(page) = serde_json::from_str::<DoubanPage>(&payload) {
+                return Ok(page);
+            }
+        }
+
+        let page = douban::fetch_page(&self.http, &source, start, 20, Duration::from_secs(12)).await?;
+        if let Ok(json) = serde_json::to_string(&page) {
+            let _ = self.storage.cache_put(&cache_key, &json);
+        }
+        Ok(page)
+    }
+
+    // ---------- 源自检 ----------
+
+    /// 逐个探测所有已启用源，返回真实耗时与错误原文
+    pub async fn probe_sources(&self) -> Vec<SourceProbe> {
+        self.search.probe_all().await
     }
 
     // ---------- 片头广告探测 ----------
