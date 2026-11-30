@@ -227,9 +227,10 @@ private fun DownloadCard(task: DownloadTaskInfo, vm: DownloadViewModel, p: com.m
         }
         Spacer(Modifier.height(12.dp))
         ShimmerBar(progress = (task.progress / 100.0).toFloat())
-        if (!task.error.isNullOrEmpty()) {
+        val errorText = task.error
+        if (!errorText.isNullOrEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text(task.error, style = LumenTypography.labelSmall, color = p.Error, maxLines = 2)
+            Text(errorText, style = LumenTypography.labelSmall, color = p.Error, maxLines = 2)
         }
         if (task.totalBytes > 0u) {
             Spacer(Modifier.height(6.dp))
