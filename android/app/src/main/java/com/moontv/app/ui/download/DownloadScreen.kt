@@ -79,7 +79,7 @@ class DownloadViewModel : ViewModel() {
         }
     }
 
-    fun setFilter(value: Int) { filter = value }
+    fun updateFilter(value: Int) { filter = value }
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
         val list = try { client.listDownloadTasks() } catch (_: Exception) { emptyList() }
@@ -135,9 +135,9 @@ fun DownloadRoute() {
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            FilterChip("全部", vm.filter == 0, p) { vm.setFilter(0) }
-            FilterChip("进行中", vm.filter == 1, p) { vm.setFilter(1) }
-            FilterChip("已完成", vm.filter == 2, p) { vm.setFilter(2) }
+            FilterChip("全部", vm.filter == 0, p) { vm.updateFilter(0) }
+            FilterChip("进行中", vm.filter == 1, p) { vm.updateFilter(1) }
+            FilterChip("已完成", vm.filter == 2, p) { vm.updateFilter(2) }
         }
 
         val visible = vm.tasks.filter { t ->
