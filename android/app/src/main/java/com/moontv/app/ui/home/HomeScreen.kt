@@ -79,13 +79,13 @@ class HomeViewModel : ViewModel() {
                 // 焦点图 + 若干分类行并发拉取
                 val tasks = mutableListOf<kotlinx.coroutines.Deferred<Pair<String, List<MediaItem>>>>()
                 tasks.add(async {
-                    val r = try { client.discover("", 1u).items } catch (_: Exception) { emptyList() }
+                    val r = try { client.discover("", 1uL).items } catch (_: Exception) { emptyList() }
                     "全部" to r
                 })
                 // 取前 4 个分类作为推荐行
                 cats.take(4).forEach { cat ->
                     tasks.add(async {
-                        val r = try { client.discover(cat.name, 1u).items } catch (_: Exception) { emptyList() }
+                        val r = try { client.discover(cat.name, 1uL).items } catch (_: Exception) { emptyList() }
                         cat.name to r
                     })
                 }
