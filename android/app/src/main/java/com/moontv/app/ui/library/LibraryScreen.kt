@@ -70,7 +70,7 @@ class LibraryViewModel : ViewModel() {
         viewModelScope.launch {
             val (favs, recs) = withContext(Dispatchers.IO) {
                 val f = try { client.listFavorites() } catch (_: Exception) { emptyList() }
-                val r = try { client.listPlayRecords(200) } catch (_: Exception) { emptyList() }
+                val r = try { client.listPlayRecords(200u) } catch (_: Exception) { emptyList() }
                 f to r
             }
             favorites.clear(); favorites.addAll(favs)
