@@ -64,7 +64,7 @@ class LibraryViewModel : ViewModel() {
 
     init { refresh() }
 
-    fun setTab(value: Int) { tab = value }
+    fun updateTab(value: Int) { tab = value }
 
     fun refresh() {
         viewModelScope.launch {
@@ -133,8 +133,8 @@ fun LibraryRoute(
             modifier = Modifier.padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            LibraryTab("收藏 ${vm.favorites.size}", vm.tab == 0, p) { vm.setTab(0) }
-            LibraryTab("观看历史 ${vm.history.size}", vm.tab == 1, p) { vm.setTab(1) }
+            LibraryTab("收藏 ${vm.favorites.size}", vm.tab == 0, p) { vm.updateTab(0) }
+            LibraryTab("观看历史 ${vm.history.size}", vm.tab == 1, p) { vm.updateTab(1) }
         }
         Spacer(Modifier.height(12.dp))
 
