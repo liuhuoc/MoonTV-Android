@@ -196,7 +196,8 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 **下载 APK**：
 - 稳定版：https://github.com/liuhuoc/MoonTV-Android/releases
   - v0.1.0（旧 debug 包）：https://github.com/liuhuoc/MoonTV-Android/releases/download/v0.1.0/MoonTV-Lumen-debug.apk
-  - v0.2.0（正式签名包）：见下方 Release
+  - v0.2.0（正式签名包·首版）：https://github.com/liuhuoc/MoonTV-Android/releases/tag/v0.2.0
+  - v0.3.0（功能大版本：首页/分类/片库/设置/播放器增强/双主题/新图标）：见 Releases
 - 每次构建：Actions 对应 run 的 artifact「MoonTV-Lumen-APK」
 
 **发布新版本**：
