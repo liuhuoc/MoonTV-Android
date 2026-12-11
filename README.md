@@ -219,6 +219,7 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
   - v0.5.0（小米 14 Pro 适配 + 沉浸式 + 播放手势 + 真·广告识别 + 跨源换源 + Lumen 2.0 视觉重做）：见 Releases
   - v0.6.1（移除会员平台跳转，回归纯应用内闭环）：见 Releases
   - v0.7.0（搜索容错 + 源站诊断 + 豆瓣图床防盗链修复 + 分类页重做 + 播放器进度条重做）：见 Releases
+  - v0.7.2（搜索秒开·失效源刷新·HLS片头识别修复·去重合并同年份重复·慢源降权）：见 Releases
 - 每次构建：Actions 对应 run 的 artifact「MoonTV-Lumen-APK」
 
 **发布新版本**：
