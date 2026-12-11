@@ -2,6 +2,8 @@ package com.moontv.app.ui.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -121,6 +126,7 @@ class SearchViewModel(initialQuery: String) : ViewModel() {
             }
             results.clear()
             results.addAll(outcome.items)
+            remember(kw) // 记录搜索历史
             val ok = outcome.sources.count { it.success }
             _uiState.value = SearchUiState(
                 summary = if (outcome.items.isEmpty()) {
@@ -183,6 +189,13 @@ fun SearchRoute(
     val state by vm.uiState.collectAsStateWithLifecycle()
     val p = LocalPalette.current
     var showDiag by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // 输入法回车键触发搜索，并收起软键盘
+    val submitSearch = {
+        keyboard?.hide()
+        vm.search()
+        Unit
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding().imePadding()) {
         Text(
@@ -211,6 +224,11 @@ fun SearchRoute(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 textStyle = LumenTypography.bodyLarge.copy(fontSize = 15.sp),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Search,
+                ),
+                keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = p.surface,
                     unfocusedContainerColor = p.surface,
@@ -240,7 +258,7 @@ fun SearchRoute(
                         enabled = !state.isLoading,
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
-                    ) { vm.search() },
+                    ) { submitSearch() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

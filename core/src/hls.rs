@@ -53,6 +53,27 @@ struct Seg {
     discontinuity_before: bool,
 }
 
+/// 解析 `#EXT-X-CUE-OUT` 后面的时长参数。
+///
+/// 现实中的写法不止一种，必须全部兼容：
+/// - `#EXT-X-CUE-OUT:DURATION=30` → 30（最常见的 SCTE-35 写法）
+/// - `#EXT-X-CUE-OUT:30` → 30（冒号后直接跟秒数）
+/// - `#EXT-X-CUE-OUT` → 0（无时长，靠后面的 CUE-IN 定位）
+/// 解析不出来就返回 0，交给 CUE-IN 兜底，不瞎猜。
+fn cue_out_duration(rest: &str) -> f64 {
+    let s = rest
+        .trim()
+        .trim_start_matches(|c| c == ':' || c == '=' || c == ' ');
+    // 有的实现后面还跟其它属性，用逗号截断只取第一段
+    let first = s.split(',').next().unwrap_or("").trim();
+    let num = first
+        .strip_prefix("DURATION=")
+        .or_else(|| first.strip_prefix("DURATION:"))
+        .or_else(|| first.strip_prefix("duration="))
+        .unwrap_or(first);
+    num.trim().parse::<f64>().unwrap_or(0.0)
+}
+
 /// 解析 m3u8 文本
 pub fn analyze(text: &str) -> Analysis {
     let mut segs: Vec<Seg> = Vec::new();
@@ -73,14 +94,7 @@ pub fn analyze(text: &str) -> Analysis {
         } else if line.starts_with("#EXT-X-DISCONTINUITY") {
             disc_next = true;
         } else if let Some(rest) = line.strip_prefix("#EXT-X-CUE-OUT") {
-            let dur = rest
-                .split(':')
-                .nth(1)
-                .or_else(|| rest.split('=').nth(1))
-                .and_then(|s| s.split(',').next())
-                .and_then(|s| s.trim().parse::<f64>().ok())
-                .unwrap_or(0.0);
-            cue_out.push((t, dur));
+            cue_out.push((t, cue_out_duration(rest)));
         } else if line.starts_with("#EXT-X-CUE-IN") {
             if cue_in_at.is_none() {
                 cue_in_at = Some(t);
@@ -304,6 +318,36 @@ mod tests {
         let a = analyze(&s);
         assert_eq!(a.method, "cue");
         assert_eq!(a.intro_ms, 30_000);
+    }
+
+    /// 真实源里大量广告只有 CUE-OUT:DURATION=xx 而没有 CUE-IN，
+    /// 此时必须靠 DURATION 的值推断广告结束点。旧实现把 "DURATION=30"
+    /// 当数字 parse 直接失败成 0，导致这类片头广告识别不出来。
+    #[test]
+    #[allow(non_snake_case)]
+    fn cue_out的DURATION格式无CUE_IN也能识别() {
+        let mut s = String::from(HEAD);
+        s.push_str("#EXT-X-CUE-OUT:DURATION=30\n");
+        for _ in 0..30 {
+            s.push_str("#EXTINF:8.0,\nseg.ts\n");
+        }
+        let a = analyze(&s);
+        assert_eq!(a.method, "cue");
+        assert_eq!(a.intro_ms, 30_000);
+        assert_eq!(a.ad_ms, 30_000);
+    }
+
+    /// 兼容另一种常见写法：#EXT-X-CUE-OUT:30（冒号后直接跟秒数）
+    #[test]
+    fn cue_out裸秒数格式能识别() {
+        let mut s = String::from(HEAD);
+        s.push_str("#EXT-X-CUE-OUT:20\n");
+        for _ in 0..30 {
+            s.push_str("#EXTINF:8.0,\nseg.ts\n");
+        }
+        let a = analyze(&s);
+        assert_eq!(a.method, "cue");
+        assert_eq!(a.intro_ms, 20_000);
     }
 
     #[test]

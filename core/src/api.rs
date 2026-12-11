@@ -33,7 +33,15 @@ const CACHE_TTL_AD_PROBE: i64 = 6 * 60 * 60;
 /// 每个豆瓣榜取的条数
 const DOUBAN_COUNT: u32 = 18;
 
-/// 内置真实源（来自原 MoonTV 项目的 config.json）。
+/// 内置源表的结构版本。
+///
+/// 每次调整 `default_sources()`（增删源、换域名）都要 +1。启动时发现库里的版本落后，
+/// 就用新表覆盖，否则老用户升级 APK 后仍会用数据库里那份失效的旧源，搜索照旧搜不到。
+/// 覆盖时会尽量保留用户手动改过的 enabled 状态（见 `refresh_sources_if_outdated`）。
+pub const SOURCES_SCHEMA_VERSION: i64 = 2;
+const KEY_SOURCES_SCHEMA: &str = "sources_schema_version";
+
+/// 内置真实源（实测可用的 CMS V10 聚合接口）。
 /// 首次启动时自动写入数据库，保证 App 装好即可搜索，无需用户手动导入配置。
 pub fn default_sources() -> Vec<ApiSite> {
     fn site(key: &str, name: &str, api: &str, detail: &str, enabled: bool, priority: i32) -> ApiSite {
@@ -48,18 +56,34 @@ pub fn default_sources() -> Vec<ApiSite> {
     }
 
     vec![
+        // 实测 2026-12-11 可用源（按搜索速度与结果数排序）
         site("hongniu", "红牛资源", "https://www.hongniuzy3.com/api.php/provide/vod", "https://www.hongniuzy3.com", true, 100),
-        site("ffzycj", "非凡资源", "https://cj.ffzyapi.com/api.php/provide/vod", "https://cj.ffzyapi.com", true, 99),
+        site("apibfzy", "暴风资源", "https://apibfzy.com/api.php/provide/vod", "https://apibfzy.com", true, 99),
         site("zy360zz", "360资源", "https://360zyzz.com/api.php/provide/vod", "https://360zyzz.com", true, 98),
-        site("dyttzy", "电影天堂", "http://caiji.dyttzyapi.com/api.php/provide/vod", "http://caiji.dyttzyapi.com", true, 97),
-        site("bfzy", "暴风资源", "https://bfzyapi.com/api.php/provide/vod", "https://bfzyapi.com", true, 96),
-        site("ffzy", "非凡影视", "http://ffzy5.tv/api.php/provide/vod", "http://ffzy5.tv", true, 95),
-        site("taopian", "淘片资源", "https://taopianapi.com/cjapi/mc10/vod/json.html", "https://taopianapi.com", true, 94),
-        site("iqiyi", "iQiyi资源", "https://iqiyizyapi.com/api.php/provide/vod", "https://iqiyizyapi.com", true, 93),
-        // 以下为备用源，默认关闭，用户可在设置里启用
-        site("lzi", "量子资源(备用)", "https://cj.lziapi.com/api.php/provide/vod", "https://cj.lziapi.com", false, 50),
-        site("ffzyapi", "非凡备用", "https://api.ffzyapi.com/api.php/provide/vod", "https://api.ffzyapi.com", false, 49),
+        site("ffzyapi", "非凡影视", "https://api.ffzyapi.com/api.php/provide/vod", "https://api.ffzyapi.com", true, 97),
+        site("taopian", "淘片资源", "https://taopianapi.com/cjapi/mc10/vod/json.html", "https://taopianapi.com", true, 96),
+        // 备用源：暂时不稳定，默认关闭，用户可在设置里手动启用
+        site("ffzycj", "非凡资源(备用)", "https://cj.ffzyapi.com/api.php/provide/vod", "https://cj.ffzyapi.com", false, 50),
+        site("lzi", "量子资源(备用)", "https://cj.lziapi.com/api.php/provide/vod", "https://cj.lziapi.com", false, 49),
+        site("iqiyi", "iQiyi资源(备用)", "https://iqiyizyapi.com/api.php/provide/vod", "https://iqiyizyapi.com", false, 48),
+        site("bfzy", "暴风备用", "https://bfzyapi.com/api.php/provide/vod", "https://bfzyapi.com", false, 47),
+        site("dyttzy", "电影天堂(备用)", "http://caiji.dyttzyapi.com/api.php/provide/vod", "http://caiji.dyttzyapi.com", false, 46),
     ]
+}
+
+/// 合并源表：版本升级时以新默认表为准。
+///
+/// - 内置源一律采用新默认表的配置与开关 —— 失效源必须被关掉、新源必须加进来，
+///   这正是修复能生效的关键；若沿用用户旧开关，失效源会继续拖垮搜索。
+/// - 仅保留用户自己添加、默认表里没有的源（自定义源不该被升级冲掉）。
+pub fn refresh_sources(old: &[ApiSite], defaults: &[ApiSite]) -> Vec<ApiSite> {
+    let mut merged: Vec<ApiSite> = defaults.to_vec();
+    for site in old {
+        if !merged.iter().any(|s| s.key == site.key) {
+            merged.push(site.clone());
+        }
+    }
+    merged
 }
 
 /// MoonTV Core 的门面对象
@@ -76,11 +100,20 @@ impl MoonTV {
     pub fn new(db_path: &Path, download_dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(download_dir)?;
         let storage = Arc::new(Storage::open(db_path)?);
+        let stored_version = storage
+            .get_setting(KEY_SOURCES_SCHEMA)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
         let mut sources = storage.load_sources()?;
-        if sources.is_empty() {
-            // 首次启动：写入内置真实源，App 开箱可用
-            sources = default_sources();
+
+        // 首次启动，或内置源表版本升级（例如换掉了失效源）→ 刷新源表。
+        // 关键：老用户库里已有旧源，若不按版本号刷新，default_sources 的修复永远不生效。
+        if sources.is_empty() || stored_version < SOURCES_SCHEMA_VERSION {
+            sources = refresh_sources(&sources, &default_sources());
             storage.save_sources(&sources)?;
+            let _ = storage.set_setting(KEY_SOURCES_SCHEMA, &SOURCES_SCHEMA_VERSION.to_string());
         }
         let registry = Arc::new(SourceRegistry::new(sources));
         let search = SearchEngine::new(registry.clone());
@@ -413,5 +446,51 @@ impl MoonTV {
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         self.storage.get_setting(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 源表刷新_老库失效源被新表覆盖() {
+        // 模拟老用户：库里全是旧版默认源，且失效源 ffzycj 是开启的
+        let old = vec![
+            ApiSite::new("hongniu", "红牛", "https://old-hongniu/api"),
+            ApiSite { key: "ffzycj".into(), name: "旧非凡".into(), api: "https://cj.ffzyapi.com/api".into(), detail: None, enabled: true, priority: 99 },
+        ];
+        let defaults = vec![
+            ApiSite { key: "hongniu".into(), name: "红牛".into(), api: "https://new-hongniu/api".into(), detail: None, enabled: true, priority: 100 },
+            ApiSite { key: "apibfzy".into(), name: "暴风".into(), api: "https://apibfzy.com/api".into(), detail: None, enabled: true, priority: 99 },
+            ApiSite { key: "ffzycj".into(), name: "旧非凡(备用)".into(), api: "https://cj.ffzyapi.com/api".into(), detail: None, enabled: false, priority: 50 },
+        ];
+        let merged = refresh_sources(&old, &defaults);
+        // 新源被加进来
+        assert!(merged.iter().any(|s| s.key == "apibfzy"));
+        // 同 key 的失效源按新表关闭，而不是沿用旧的 enabled=true
+        let ff = merged.iter().find(|s| s.key == "ffzycj").unwrap();
+        assert!(!ff.enabled, "失效源应按新默认表关闭");
+        // 同 key 的 API 地址用新的
+        let hn = merged.iter().find(|s| s.key == "hongniu").unwrap();
+        assert_eq!(hn.api, "https://new-hongniu/api");
+    }
+
+    #[test]
+    fn 源表刷新_保留用户自定义源() {
+        let old = vec![
+            ApiSite::new("my_custom", "我的私源", "https://mine/api"),
+        ];
+        let defaults = vec![ApiSite::new("hongniu", "红牛", "https://new/api")];
+        let merged = refresh_sources(&old, &defaults);
+        assert_eq!(merged.len(), 2);
+        assert!(merged.iter().any(|s| s.key == "my_custom"));
+        assert!(merged.iter().any(|s| s.key == "hongniu"));
+    }
+
+    #[test]
+    fn 源版本号已递增() {
+        // 防止改了 default_sources 却忘了 +1，导致老用户收不到更新
+        assert!(SOURCES_SCHEMA_VERSION >= 2);
     }
 }

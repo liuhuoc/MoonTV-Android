@@ -64,6 +64,8 @@ impl SearchEngine {
 
         let sites = self.registry.ranked_sites();
         let total = sites.len();
+        // 本次实际参与 fan-out 的源 key，用于超时后精确识别慢源
+        let participating: Vec<String> = sites.iter().map(|s| s.key.clone()).collect();
         // 谁先回来先用谁：慢源不再拖住整次搜索
         let (tx, mut rx) = tokio::sync::mpsc::channel::<
             (ApiSite, Result<Vec<MediaItem>>, u64),
@@ -85,6 +87,9 @@ impl SearchEngine {
         let deadline = tokio::time::Instant::now() + SEARCH_BUDGET;
         let mut all_items = Vec::new();
         let mut outcomes = Vec::with_capacity(total);
+        // 记录预算内已返回的源；超时未返回的视为慢源，做软降权，
+        // 否则它们每次都占满 fan-out 名额、却永远不会被排到后面。
+        let mut returned: std::collections::HashSet<String> = std::collections::HashSet::new();
 
         for _ in 0..total {
             let next = match tokio::time::timeout_at(deadline, rx.recv()).await {
@@ -93,6 +98,7 @@ impl SearchEngine {
                 _ => break,
             };
             let (site, result, ms) = next;
+            returned.insert(site.key.clone());
             match result {
                 Ok(items) => {
                     self.registry.record_success(&site.key);
@@ -121,6 +127,18 @@ impl SearchEngine {
                         error: Some(msg),
                         elapsed_ms: ms,
                     });
+                }
+            }
+        }
+
+        // 预算内没返回的慢源：记一次软失败让它们逐步降权，
+        // 否则每次搜索都会重新 fan-out 到同一批慢源，6 秒预算被反复浪费。
+        // 只针对本次实际参与的源，避免误伤熔断/禁用中的源。
+        // 软失败只降分不熔断，网络恢复后仍有机会靠前（见 source.rs）。
+        if returned.len() < total {
+            for key in &participating {
+                if !returned.contains(key) {
+                    self.registry.record_soft_failure(key);
                 }
             }
         }

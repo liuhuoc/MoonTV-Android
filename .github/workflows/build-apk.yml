@@ -117,8 +117,14 @@ jobs:
         run: |
           mkdir -p artifacts
           APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -1)
-          cp "$APK" artifacts/MoonTV-Lumen-v0.7.0-release.apk
-          echo "=== APK 信息 ==="
+          # 版本号取自 tag（如 v0.7.1），分支构建回退到 v0.7.1-dev，避免每次都叫 v0.7.0
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VER="${GITHUB_REF#refs/tags/}"
+          else
+            VER="v0.7.1-dev-${GITHUB_SHA::7}"
+          fi
+          cp "$APK" "artifacts/MoonTV-Lumen-${VER}-release.apk"
+          echo "=== APK 信息 (版本: $VER) ==="
           ls -lh artifacts/
           echo "=== 签名验证 ==="
           if [ -f android/app/release.jks ]; then
