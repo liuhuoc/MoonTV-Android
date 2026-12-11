@@ -478,12 +478,45 @@ fn is_soft_error(msg: &str) -> bool {
 }
 
 /// 标题归一化：去空白和标点，保留字母数字与汉字，转小写
+///
+/// 源站标题常把年份塞在末尾（「流浪地球2 2023」「庆余年 (2019)」），若不剥离，
+/// 归一化后变成「流浪球球22023」，与「流浪球球2」对不上，同一部片会被重复展示。
+/// 这里先剥掉尾部「分隔符 + 4 位年份」，再做归一化。
 fn normalize_title(title: &str) -> String {
-    title
+    let cleaned = strip_trailing_year(title);
+    cleaned
         .chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(|c| c.to_lowercase())
         .collect()
+}
+
+/// 剥离标题尾部的 4 位年份（形如 ` 2023`、`(2023)`、`（2023）`、`·2023`）。
+///
+/// 只认「1949–2099」这种像年份的数字，且剥离后标题不能为空，
+/// 避免把片名本身（如「2046」）误删。
+fn strip_trailing_year(title: &str) -> &str {
+    let t = title.trim();
+    // 先去掉可能包裹年份的右括号
+    let s = t.trim_end_matches(|c| matches!(c, ')' | '）' | ']' | '】' | ' '));
+    // 找最后一个可作分隔的字符
+    if let Some((idx, _)) = s
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_whitespace() || matches!(c, '(' | '（' | '·' | '[' | '【' | '-' | '_' | '|' | '/'))
+    {
+        let tail = s[idx..].trim().trim_start_matches(|c| matches!(c, '(' | '（' | '[' | '【' | '-' | '_' | '|' | '/' | '·')).trim();
+        if tail.len() == 4
+            && tail.chars().all(|c| c.is_ascii_digit())
+            && (tail.starts_with("19") || tail.starts_with("20"))
+        {
+            let head = s[..idx].trim();
+            if !head.is_empty() {
+                return head;
+            }
+        }
+    }
+    t
 }
 
 /// 分类名匹配：不同源对同一分类的命名略有差异（电影 / 电影片 / 动作片），
@@ -587,5 +620,29 @@ mod tests {
         let result = deduplicate(vec![item("测试", "2024", "b"), rich]);
         assert_eq!(result.len(), 1);
         assert!(result[0].poster.is_some());
+    }
+
+    /// 源站标题常把年份塞在末尾：「流浪球球2 2023」和「流浪球球2」应是同一部，
+    /// 归一化剥离尾部年份后才能合并。实测发现同一个源里两种写法并存过。
+    #[test]
+    fn 去重_标题尾部年份可合并() {
+        let result = deduplicate(vec![
+            item("流浪球球2", "2023", "a"),
+            item("流浪球球2 2023", "2023", "b"),
+            item("流浪球球2 (2023)", "2023", "c"),
+        ]);
+        assert_eq!(result.len(), 1, "三种写法应合并为一条");
+        assert_eq!(result[0].also_on.len(), 2);
+    }
+
+    /// 片名本身就是年份/数字的不能被误删：「2046」是电影名，不是年份后缀。
+    #[test]
+    fn 去重_片名含年份数字不误伤() {
+        // 只有尾部有分隔符+年份才剥离；「2046」没有分隔符，保持原样
+        assert_eq!(normalize_title("2046"), "2046");
+        // 「2046 2004」：片名 2046，尾部 2004 是年份 → 剥离后仍是 2046
+        assert_eq!(normalize_title("2046 2004"), "2046");
+        // 纯数字标题不应被剥成空
+        assert_eq!(normalize_title("2023"), "2023");
     }
 }

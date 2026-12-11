@@ -234,19 +234,31 @@ async fn main() -> Result<()> {
         t.elapsed().as_millis(),
     ));
 
-    // ── 8. 豆瓣分页 ──────────────────────────────────────────
-    let t = Instant::now();
-    match app.douban_explore("movie_hot_gaia".to_string(), 0).await {
-        Ok(page) => {
-            checks.push(Check::new(
-                "豆瓣分页",
-                if !page.items.is_empty() { Status::Pass } else { Status::Warn },
-                format!("{} 条 · has_more={} · total={}", page.items.len(), page.has_more, page.total),
-                t.elapsed().as_millis(),
-            ));
+    // ── 8. 豆瓣分页（两种 source 前缀都要能工作）──────────────
+    // col: 前缀走 subject_collection 榜单；hot: 前缀走 recent_hot 类型榜。
+    // Android UI 用的就是这两种格式（见 CategoryScreen.kt），因此这里按真实用法测。
+    for (label, src) in [("豆瓣分页(col榜单)", "col:movie_hot_gaia"), ("豆瓣分页(hot类型)", "hot:tv_domestic")] {
+        let t = Instant::now();
+        match app.douban_explore(src.to_string(), 0).await {
+            Ok(page) => {
+                checks.push(Check::new(
+                    label,
+                    if !page.items.is_empty() { Status::Pass } else { Status::Warn },
+                    format!("{} 条 · has_more={} · total={}", page.items.len(), page.has_more, page.total),
+                    t.elapsed().as_millis(),
+                ));
+            }
+            Err(e) => checks.push(Check::new(label, Status::Warn, format!("{:#}", e), t.elapsed().as_millis())),
         }
-        Err(e) => checks.push(Check::new("豆瓣分页", Status::Warn, format!("{:#}", e), t.elapsed().as_millis())),
     }
+    // 反向校验：非法 source 必须清晰报错（而不是静默返回空），避免 UI 传错前缀时无从排查
+    let bad = app.douban_explore("movie_hot_gaia".to_string(), 0).await;
+    checks.push(Check::new(
+        "豆瓣分页(非法源报错)",
+        if bad.is_err() { Status::Pass } else { Status::Warn },
+        match &bad { Err(e) => format!("{:#}", e), Ok(_) => "非法 source 竟然成功了".to_string() },
+        0,
+    ));
 
     // ── 9. 收藏 增/查/删 ─────────────────────────────────────
     let fav = Favorite {
