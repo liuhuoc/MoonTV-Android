@@ -358,17 +358,25 @@ impl MoonTV {
             .get(episode_index)
             .ok_or_else(|| anyhow!("剧集下标越界: {}", episode_index))?;
 
-        let referer = self
+        let site = self
             .registry
             .all_sites()
             .into_iter()
-            .find(|s| s.key == detail.source_key)
+            .find(|s| s.key == detail.source_key);
+        let referer = site
+            .as_ref()
             .and_then(|s| Url::parse(s.api.trim_end_matches('/')).ok())
             .and_then(|u| {
                 u.host_str()
                     .map(|h| format!("{}://{}", u.scheme(), h))
             })
             .unwrap_or_default();
+        // 展示用的源名称：优先取配置里的中文名，取不到再退回 key。
+        // 之前这里直接把 source_key 当成 source_name，播放器上显示的是一串英文 key。
+        let source_name = site
+            .as_ref()
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| detail.source_key.clone());
 
         let mut headers = vec![
             HeaderPair {
@@ -397,7 +405,7 @@ impl MoonTV {
             headers,
             title: detail.title.clone(),
             episode_label: episode.label.clone(),
-            source_name: detail.source_key.clone(),
+            source_name,
             backups,
         })
     }

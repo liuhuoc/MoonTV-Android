@@ -15,6 +15,10 @@ path = "src/bin/cli.rs"
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
+[[bin]]
+name = "smoke"
+path = "src/bin/smoke.rs"
+
 [dependencies]
 # 异步运行时（按需启用，避免 full 引入 signal/process 等 Android 用不到的模块）
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
